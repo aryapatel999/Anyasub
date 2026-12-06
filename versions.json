@@ -1,6 +1,6 @@
 [
   {
-    "version": "5.1.2",
+    "version": "5.1.3",
     "date": "2026-12-05T20:49:07.862Z",
     "bot": "Aliya Official",
     "base": "GoatBot V2 base from SakuraBot_V2 + Aliya stable engine (index.js supervisor, Aliya.js)",
@@ -30,7 +30,8 @@
       "listenMqtt long-run hardening: transient transport drops now retry on the same socket with short escalating grace reconnects (max 4, 2s-30s) before falling back to the bot-owned persisted backoff; refusal errors (server unavailable / not logged in / blocked) skip grace and go straight to backoff. New FB state takeover cancels pending listener retries, suppresses old-session reconnects, closes the old socket before exit 7, and retry timers re-check the account stamp before touching Facebook again.",
       "Stable MQTT session identity: sid/GUID and the Facebook-issued edge endpoint are now reused across listener recreations instead of rotating hosts and minting a fresh random sid/GUID per recreation (which looked like a new device joining repeatedly and encouraged session resets). IPv4 forcing for Render is kept.",
       "Session fingerprint fix after Render/Termux dropouts minutes after READY: removed the forced old Android Chrome UA override in login (cookies generated in a desktop browser kept getting their sync socket killed); bot now uses the stock fb-chat-api default UA like SakuraBot_V2. updatePresence/listenTyping restored to Sakura-proven true values, and the stale-seqid GraphQL refresh threshold raised from 3 to 8 consecutive failures to avoid sync lookups during refusals.",
-      "MQTT endpoint sid now always matches the username session id (like SakuraBot_V2): the Facebook-issued host/region are kept, but sid is set to this login's stable sessionID instead of preserving a mismatched embedded sid, which made Facebook close the sync socket seconds after READY."
+      "MQTT endpoint sid now always matches the username session id (like SakuraBot_V2): the Facebook-issued host/region are kept, but sid is set to this login's stable sessionID instead of preserving a mismatched embedded sid, which made Facebook close the sync socket seconds after READY.",
+      "Listener recovery rebuilt on the Sakura-proven path: every bot-owned listener recreation now fetches a fresh sync sequence id from GraphQL first (1357001 still falls back to the last id), same-socket grace reconnects with the dead sync token are removed, socket errors pass their real message to the bot (plain transport drops retry in 15s with fresh seq; only CONNACK refusals take the long backoff), and a socket that connects without a /t_ms queue answer within 12s is reported as a sync timeout instead of staying a silent zombie."
     ],
     "commands": {
       "count": 482,

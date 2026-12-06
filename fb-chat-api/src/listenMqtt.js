@@ -176,6 +176,10 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
       clearTimeout(transportTimer);
       transportTimer = null;
     }
+    if (tmsTimer) {
+      clearTimeout(tmsTimer);
+      tmsTimer = null;
+    }
     // Already stopping/stopped: never call end() twice on the same socket,
     // but still tell the caller that it is safe to continue.
     if (reconnecting) return finish();
@@ -223,26 +227,15 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   // brief blips from becoming full listener recreations + sync lookups.
   let transportRetries = 0;
   let transportTimer = null;
+  let tmsTimer = null;
+  let tmsSeen = false;
   function scheduleTransportReconnect(text) {
-    if (reconnecting || failureReported) return false;
-    if (transportTimer) return true;
-    if (/server unavailable|connection refused|not logged in|blocked|unauthorized/i.test(text)) return false;
-    if (transportRetries >= 4) return false;
-    transportRetries++;
-    const delay = Math.min(30000, 2000 * Math.pow(2, transportRetries - 1) + Math.floor(Math.random() * 500));
-    utils.warn("MQTT transient error (" + text + "); transport reconnect " + transportRetries + "/4 in " + Math.round(delay / 1000) + "s");
-    transportTimer = setTimeout(() => {
-      transportTimer = null;
-      if (reconnecting || failureReported) return;
-      try { mqttClient.reconnect(); }
-      catch (e) {
-        utils.error("listenMqtt transport reconnect", e);
-        reportFailure("Connection closed unexpectedly");
-        try { stopListening(true); } catch (_) {}
-      }
-    }, delay);
-    if (transportTimer.unref) transportTimer.unref();
-    return true;
+    // Same-socket grace reconnects reused the dead socket's sync token and
+    // sequence id, so Facebook refused them (CONNACK "Server unavailable")
+    // right after accepting the first connect. Fail fast to the bot instead:
+    // it recreates the listener with a fresh sequence id (see the exported
+    // listen function below), which is the Sakura-proven recovery path.
+    return false;
   }
   function reportFailure(message) {
     if (failureReported || reconnecting) return;
@@ -268,7 +261,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
       try { getSeqID(); }
       catch (e) { utils.error("listenMqtt getSeqID", e); }
     } else {
-      try { globalCallback({ type: "stop_listen", error: "Connection refused: Server unavailable" }, null); }
+      try { globalCallback({ type: "stop_listen", error: String((err && (err.message || err.code)) || "Connection refused: Server unavailable") }, null); }
       catch (e) { utils.error("listenMqtt callback", e); }
     }
     // Never call ws3.relogin() here. A Facebook socket drop is not a failed
@@ -302,6 +295,21 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     mqttClient.publish("/foreground_state", JSON.stringify({ foreground: chatOn }), { qos: 1 });
     mqttClient.publish("/set_client_settings", JSON.stringify({ make_user_available_when_in_foreground: true }), { qos: 1 });
     emitReady();
+    // A connect is not a working sync queue. If Facebook accepts the socket
+    // but never answers the create_queue publish with /t_ms, the listener is
+    // a silent half-open zombie (Sakura recreates it after 3s for the same
+    // reason). Ask the bot for a fresh listener with a fresh sequence id.
+    tmsSeen = false;
+    if (tmsTimer) clearTimeout(tmsTimer);
+    tmsTimer = setTimeout(() => {
+      tmsTimer = null;
+      if (tmsSeen || reconnecting || failureReported) return;
+      utils.warn("MQTT sync timeout: no /t_ms queue answer within 12s; requesting a fresh listener.");
+      reportFailure("MQTT sync timeout");
+      try { stopListening(true); }
+      catch (e) { utils.error("listenMqtt stopListening", e); }
+    }, 12000);
+    if (typeof tmsTimer.unref === "function") tmsTimer.unref();
     // Old code closed this socket and opened a brand-new MQTT connection every
     // 3 seconds. Facebook treats that as session abuse (CONNACK "Server
     // unavailable", then "blocked login"). One long-lived socket is enough;
@@ -326,6 +334,11 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     if (topic === "/t_ms") {
       // A /t_ms answer means the queue was created, so the sequence id we
       // started from is valid. Reset the stale-id counter.
+      tmsSeen = true;
+      if (tmsTimer) {
+        clearTimeout(tmsTimer);
+        tmsTimer = null;
+      }
       ctx.__aliyaMqttFailures = 0;
       if (ctx.tmsWait && typeof ctx.tmsWait == "function") ctx.tmsWait();
       if (jsonMessage.firstDeltaSeqId && jsonMessage.syncToken) {
@@ -874,17 +887,17 @@ module.exports = function(defaultFuncs, api, ctx) {
         }
       })
     };
-    // Reuse the last known sequence id. Fetching a fresh one posts to
-    // /api/graphqlbatch/, which a send-restricted session answers with
-    // 1357001, so the listener would never start. Only fetch a new id when
-    // we have none, or after 8 listener starts that never produced a /t_ms
-    // answer (a stale id Facebook no longer accepts).
-    if (Number(ctx.__aliyaMqttFailures || 0) >= 8) {
-      ctx.lastSeqId = null;
-      ctx.__aliyaMqttFailures = 0;
-    }
-    if (!ctx.firstListen && ctx.lastSeqId) listenMqtt(defaultFuncs, api, ctx, globalCallback);
-    else getSeqID();
+    // Sakura-proven behaviour: every recreation fetches a fresh sync
+    // sequence id from GraphQL before connecting (only the very first
+    // connect may reuse the irisSeqId parsed from the login page).
+    // Reusing the previous socket's lastSeqId made Facebook close the new
+    // sync socket minutes after READY and then refuse the next connect
+    // with CONNACK "Server unavailable", because that queue/sequence was
+    // already consumed. If the GraphQL lookup itself is refused with
+    // 1357001, getSeqID falls back to the last known id instead of
+    // failing the listener.
+    if (!ctx.firstListen || !ctx.lastSeqId) getSeqID();
+    else listenMqtt(defaultFuncs, api, ctx, globalCallback);
     ctx.firstListen = false;
     return msgEmitter;
   };

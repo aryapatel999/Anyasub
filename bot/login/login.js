@@ -1438,7 +1438,7 @@ async function startBot(loginWithEmail) {
 				// A CONNACK "Server unavailable" / "Connection refused" is
 				// Facebook refusing the session. Retrying it every few seconds
 				// turns a temporary refusal into a real account block.
-				let base = baseMs || (hard ? 120000 : 60000); // 2 min / 1 min
+				let base = baseMs || (hard ? 120000 : 15000); // 2 min (refusal) / 15s (plain transport drop, fresh-seq recreation)
 				// Server-unavailable means Facebook is refusing this session
 				// (often a restriction). Even the first retry must wait
 				// minutes — rapid CONNACK retries extend the refusal.
