@@ -1,6 +1,6 @@
 [
   {
-    "version": "5.1.0",
+    "version": "5.1.1",
     "date": "2026-12-05T20:49:07.862Z",
     "bot": "Aliya Official",
     "base": "GoatBot V2 base from SakuraBot_V2 + Aliya stable engine (index.js supervisor, Aliya.js)",
@@ -28,7 +28,8 @@
       "balance.js simplified per owner request: boxed header with only Name + Wallet (bank/net worth/exp/tip/footer removed).",
       "Listener-refusal hardening after repeated Facebook dropouts on Termux and Render: Sakura stock reconnect (1s mqtt auto-reconnect + 3s listener recreation + ws3 relogin) was deliberately NOT copied — Aliya keeps bot-owned backoff, now with server-unavailable minimum 5 min, refusal count/next-attempt persisted in the login guard across restarts/redeploys, and the initial listener deferred while a persisted refusal backoff is still running. Deployment was suspended so no further Facebook attempts are made while the account cools down.",
       "listenMqtt long-run hardening: transient transport drops now retry on the same socket with short escalating grace reconnects (max 4, 2s-30s) before falling back to the bot-owned persisted backoff; refusal errors (server unavailable / not logged in / blocked) skip grace and go straight to backoff. New FB state takeover cancels pending listener retries, suppresses old-session reconnects, closes the old socket before exit 7, and retry timers re-check the account stamp before touching Facebook again.",
-      "Stable MQTT session identity: sid/GUID and the Facebook-issued edge endpoint are now reused across listener recreations instead of rotating hosts and minting a fresh random sid/GUID per recreation (which looked like a new device joining repeatedly and encouraged session resets). IPv4 forcing for Render is kept."
+      "Stable MQTT session identity: sid/GUID and the Facebook-issued edge endpoint are now reused across listener recreations instead of rotating hosts and minting a fresh random sid/GUID per recreation (which looked like a new device joining repeatedly and encouraged session resets). IPv4 forcing for Render is kept.",
+      "Session fingerprint fix after Render/Termux dropouts minutes after READY: removed the forced old Android Chrome UA override in login (cookies generated in a desktop browser kept getting their sync socket killed); bot now uses the stock fb-chat-api default UA like SakuraBot_V2. updatePresence/listenTyping restored to Sakura-proven true values, and the stale-seqid GraphQL refresh threshold raised from 3 to 8 consecutive failures to avoid sync lookups during refusals."
     ],
     "commands": {
       "count": 482,

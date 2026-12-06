@@ -872,9 +872,9 @@ module.exports = function(defaultFuncs, api, ctx) {
     // Reuse the last known sequence id. Fetching a fresh one posts to
     // /api/graphqlbatch/, which a send-restricted session answers with
     // 1357001, so the listener would never start. Only fetch a new id when
-    // we have none, or after 3 listener starts that never produced a /t_ms
+    // we have none, or after 8 listener starts that never produced a /t_ms
     // answer (a stale id Facebook no longer accepts).
-    if (Number(ctx.__aliyaMqttFailures || 0) >= 3) {
+    if (Number(ctx.__aliyaMqttFailures || 0) >= 8) {
       ctx.lastSeqId = null;
       ctx.__aliyaMqttFailures = 0;
     }

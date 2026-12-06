@@ -194,8 +194,8 @@
   "optionsFca": {
     "forceLogin": false,
     "listenEvents": true,
-    "updatePresence": false,
-    "listenTyping": false,
+    "updatePresence": true,
+    "listenTyping": true,
     "logLevel": "error",
     "selfListen": false,
     "selfListenEvent": true,

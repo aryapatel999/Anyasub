@@ -1024,14 +1024,12 @@ async function startBot(loginWithEmail) {
 
 		let isSendNotiErrorMessage = false;
 
-		// Use ONE user agent for the whole session. Fresh appState cookies come
-		// from the browser configured in facebookAccount.userAgent (mobile in
-		// our setup). Mixing that session with the fca default desktop UA is a
-		// common reason Facebook checkpoints a new ID immediately. Keep the
-		// override in memory only so config.json is never rewritten.
+		// Do NOT override the UA: session cookies are usually generated in a
+		// desktop browser, and forcing the old Android Chrome UA from
+		// config mismatches that fingerprint — FB accepts the login, then
+		// kills the MQTT sync socket minutes later. Stock Sakura/fca uses
+		// its own default UA here; keep that proven behaviour.
 		const fcaOptions = { ...global.GoatBot.config.optionsFca };
-		if (!fcaOptions.userAgent && facebookAccount.userAgent)
-			fcaOptions.userAgent = facebookAccount.userAgent;
 		login({ appState }, fcaOptions, async function (error, api) {
 			if (!isNaN(facebookAccount.intervalGetNewCookie) && facebookAccount.intervalGetNewCookie > 0)
 				if (facebookAccount.email && facebookAccount.password) {
