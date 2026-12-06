@@ -903,7 +903,11 @@ function scheduleRestrictedRetry(reason) {
 	// Show the dashboard as offline for the whole wait, not only after the
 	// last attempt: the listener is gone until a retry succeeds.
 	if (process.send) {
-		try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason }); } catch (_e) { /* supervisor gone */ }
+		try {
+			process.send({ type: "ALL_ACCOUNTS_FAILED", reason });
+			global.__aliyaMarkedOffline = true;
+		}
+		catch (_e) { /* supervisor gone */ }
 	}
 	restrictedRetryAttempt++;
 	const index = restrictedRetryAttempt - 1;
@@ -915,7 +919,11 @@ function scheduleRestrictedRetry(reason) {
 		);
 		writeLoginGuard({ restrictedUntil: 253402300799999 });
 		if (process.send) {
-			try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason }); } catch (_e) { /* supervisor gone */ }
+			try {
+				process.send({ type: "ALL_ACCOUNTS_FAILED", reason });
+				global.__aliyaMarkedOffline = true;
+			}
+			catch (_e) { /* supervisor gone */ }
 		}
 		return;
 	}
@@ -1156,10 +1164,42 @@ async function startBot(loginWithEmail) {
 						}
 					}
 					catch (_e) { /* recovery is best effort */ }
+					// Last resort: an operator-supplied FBSTATE/ACCOUNT_TXT env
+					// value. The startup bootstrap deliberately refuses to replace
+					// a structurally valid same-account account.txt (so a static
+					// env cannot overwrite rotated cookies on every deploy), but
+					// here Facebook has just rejected the local state, so applying
+					// a DIFFERENT env state for the same account is safe and is the
+					// only recovery path that does not require committing cookies
+					// to git on every session refresh.
+					try {
+						const envState = process.env.ACCOUNT_TXT || process.env.FBSTATE || process.env.FB_APPSTATE;
+						if (envState && !global.__aliyaEnvStateTried && stateBackup.isValidState(envState)) {
+							const currentRaw = fs.readFileSync(dirAccount, "utf8");
+							const currentId = stateBackup.userIdOf(currentRaw);
+							const envId = stateBackup.userIdOf(envState);
+							if (envId && currentId === envId && !sameAppState(envState, currentRaw)) {
+								global.__aliyaEnvStateTried = true;
+								writeFileSync(dirAccount, String(envState).trim());
+								latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
+								global.__aliyaStartBusy = false;
+								log.warn("LOGIN FACEBOOK", "Local state was rejected; applied the FBSTATE/ACCOUNT_TXT state from the host environment. Retrying in this process.");
+								return startBot().catch(err => {
+									log.err("LOGIN FACEBOOK", "Environment-state retry failed", err);
+									scheduleLoginRetry("env state retry failed", 300000);
+								});
+							}
+						}
+					}
+					catch (_e) { /* env recovery is best effort */ }
 				}
 				stateRejectedAttempts++;
 				if (process.send) {
-					try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "state rejected" }); } catch (_e) { /* supervisor gone */ }
+					try {
+						process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "state rejected" });
+						global.__aliyaMarkedOffline = true;
+					}
+					catch (_e) { /* supervisor gone */ }
 				}
 				if (stateRejectedAttempts >= MAX_STATE_REJECTED_ATTEMPTS) {
 					global.__aliyaStartBusy = false;
@@ -1179,6 +1219,7 @@ async function startBot(loginWithEmail) {
 			restrictedRetryAttempt = 0;
 			stateRejectedAttempts = 0;
 			global.__aliyaLoginRecoveryTried = false;
+			global.__aliyaEnvStateTried = false;
 			// Save even when account.txt already held these cookies, so a fresh
 			// container always has a durable copy of the working session.
 			try {
@@ -1684,9 +1725,30 @@ async function startBot(loginWithEmail) {
 					else if (error == "Connection closed." || error == "Connection closed by user.") /* by stopListening; */ {
 						return;
 					}
-					else {
-						await handlerWhenListenHasError({ api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, error });
+					else if (error && error.type == "parse_error") {
+						// One malformed delta; the listener itself is still alive.
+						// Notify/log only - reconnecting here would needlessly
+						// cycle a healthy socket.
+						try { await handlerWhenListenHasError({ api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, error }); } catch (_e) { /* notification is best effort */ }
 						return log.err("LISTEN_MQTT", getText('login', 'callBackError'), error);
+					}
+					else {
+						// Failsafe: an unrecognised listener error must never strand
+						// the bot offline with no retry (the original 5.1.8 bug was
+						// exactly this branch). Checkpoint/block/send-block are all
+						// handled above, so anything reaching here is treated as a
+						// transport failure and retried with the long persisted
+						// backoff. The owner notification stays best effort.
+						try { await handlerWhenListenHasError({ api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, error }); } catch (_e) { /* notification is best effort */ }
+						log.err("LISTEN_MQTT", getText('login', 'callBackError'), error);
+						global.statusAccountBot = 'reconnecting';
+						if (process.send) {
+							try { process.send({ type: "ALL_ACCOUNTS_FAILED", reason: "listener reconnecting" }); global.__aliyaMarkedOffline = true; } catch (_e) { /* supervisor gone */ }
+						}
+						const keyListen = Object.keys(callbackListenTime).pop();
+						if (callbackListenTime[keyListen])
+							callbackListenTime[keyListen] = () => { };
+						return scheduleListenerRetry("unknown-listener-error", true);
 					}
 				}
 				global.responseUptimeCurrent = responseUptimeSuccess;

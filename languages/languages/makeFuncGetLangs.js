@@ -1,6 +1,6 @@
 const fs = require("fs-extra");
 const path = require("path");
-const log = require("../logger/log.js");
+const log = require("../../logger/log.js");
 
 const defaultLangFile = path.join(__dirname, "en.lang");
 const languageCache = new Map();

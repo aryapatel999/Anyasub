@@ -61,7 +61,6 @@ const BOOL_GROUPS = {
 			["updatePresence", "Update Presence"],
 			["listenTyping", "Listen Typing"],
 			["selfListen", "Self Listen"],
-			["selfListenEvent", "Self Listen Event"],
 			["autoMarkDelivery", "Auto Mark Delivery"],
 			["autoReconnect", "Auto Reconnect"]
 		],

@@ -559,6 +559,14 @@ function handleChildMessage(m) {
 			ready = true;
 			offline = null;
 			stopOfflinePoll();
+			// A recovered listener cancels any supervisor restart that was
+			// still pending from the offline period; otherwise /health kept
+			// reporting nextRetryInSec for a bot that was already online.
+			if (restartTimer) {
+				clearTimeout(restartTimer);
+				restartTimer = null;
+				nextRestartAt = 0;
+			}
 			log("READY", "Bot is online with the single Facebook account in account.txt.");
 			break;
 		case "ALL_ACCOUNTS_FAILED":

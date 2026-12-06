@@ -45,6 +45,12 @@ module.exports.languages = { vi: TEXT, en: TEXT };
 
 module.exports.onLoad = function () {
     const path = resolve(__dirname, "cache", "data.json");
+    // The whole scripts/cmds/cache directory is gitignored, so a fresh
+    // deploy/clone has no cache folder. Writing data.json before the folder
+    // exists threw ENOENT and aborted this command's onLoad (the
+    // "LOADED: The command files have an error during loading" entry in
+    // Render logs). Create it first; settings.js writes the same file.
+    require("fs-extra").ensureDirSync(resolve(__dirname, "cache"));
     let data = { adminbox: {} };
     if (existsSync(path)) {
         try { data = JSON.parse(readFileSync(path, "utf8")); } catch (e) { data = {}; }

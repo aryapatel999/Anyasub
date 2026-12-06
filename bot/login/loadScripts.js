@@ -41,6 +41,12 @@ let count = 0;
 module.exports = async function (api, threadModel, userModel, dashBoardModel, globalModel, threadsData, usersData, dashBoardData, globalData, createLine) {
 	/* { CHECK ORIGIN CODE } */
 
+	// commands/cache is gitignored, so a fresh deploy/clone starts without it.
+	// Dozens of commands write images/JSON straight into it; creating it here,
+	// before any onLoad hook runs, makes every one of them safe on first boot
+	// instead of failing with ENOENT.
+	try { require("fs-extra").ensureDirSync(path.join(__dirname, "..", "..", "scripts", "cmds", "cache")); } catch (_e) { /* best effort */ }
+
 	const aliasesData = await globalData.get('setalias', 'data', []);
 	if (aliasesData) {
 		for (const data of aliasesData) {

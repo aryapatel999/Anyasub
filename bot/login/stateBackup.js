@@ -95,11 +95,39 @@ function prepare() {
   return restored;
 }
 
+// True when login.js has marked the CURRENT session as restricted by
+// Facebook. A restricted cookie cannot log in again, so an env-provided
+// state for the same account is the owner's intended recovery and may
+// replace it. The stamp check matters: an old restriction for a different
+// state must never let a static env overwrite healthy rotated cookies.
+const crypto = require("crypto");
+function stampKeyOf(raw) {
+  const state = parseState(raw);
+  if (!state) return "";
+  const basis = ["c_user", "xs", "datr", "fr", "sb", "i_user"].map(k => {
+    const hit = state.find(item => item && item.key === k);
+    return `${k}=${hit && hit.value != null ? hit.value : ""}`;
+  }).join(";");
+  return crypto.createHash("sha1").update(basis).digest("hex").slice(0, 16);
+}
+function guardRestricted(currentRaw) {
+  try {
+    const file = path.join(ROOT, "database", "data", "login-guard.json");
+    if (!fs.existsSync(file)) return false;
+    const guard = JSON.parse(fs.readFileSync(file, "utf8")) || {};
+    if (!(Number(guard.restrictedUntil) > Date.now())) return false;
+    return !!guard.stampKey && guard.stampKey === stampKeyOf(currentRaw);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Cloud bootstrap: apply ACCOUNT_TXT/FBSTATE only when the file has no usable
- * state or when it points at a DIFFERENT account. An env var must never
- * overwrite the rotated cookies of the same account on every restart - that
- * was a direct cause of "paste a fresh FB state again and again".
+ * state, when it points at a DIFFERENT account, or when the stored session is
+ * already restricted. An env var must never overwrite healthy rotated cookies
+ * of the same account on every restart - that was a direct cause of "paste a
+ * fresh FB state again and again".
  */
 function bootstrapFromEnv(envRaw) {
   try {
@@ -113,7 +141,14 @@ function bootstrapFromEnv(envRaw) {
     // var is only a bootstrap value, so it must not overwrite a valid state
     // for the same account on every restart/deploy (that replaced freshly
     // rotated cookies with an old copy and forced a new login each time).
-    if (isValidState(currentRaw) && currentId && currentId === envId) return false;
+    //
+    // Exception: when the stored state is already under a Facebook
+    // restriction, that state is dead anyway. In that case a different env
+    // value for the same account is the owner's intended recovery seed and
+    // must be applied, otherwise FBSTATE can never bring the bot back.
+    const sameAccountValid = isValidState(currentRaw) && currentId && currentId === envId;
+    if (sameAccountValid && !guardRestricted(currentRaw)) return false;
+    if (String(currentRaw || "").trim() === String(envRaw).trim()) return false;
     fs.writeFileSync(FILE, String(envRaw).trim());
     return true;
   } catch (_) {

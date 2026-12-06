@@ -198,7 +198,6 @@
     "listenTyping": true,
     "logLevel": "warn",
     "selfListen": false,
-    "selfListenEvent": true,
     "autoMarkDelivery": false,
     "autoReconnect": false,
     "emitReady": true
