@@ -1522,10 +1522,18 @@ async function startBot(loginWithEmail) {
 				// Any listener reconnect calls GraphQL. While a 1357001 pause is
 				// active, never open a socket: our own retry would refresh the
 				// block and turn a send restriction into hours of downtime.
-				if (blockGuard.isBlocked())
+				const blockedNow = blockGuard.isBlocked();
+				if (blockedNow)
 					base = Math.max(base, blockGuard.remainingMs());
 				const cap = hard ? 6 * 60 * 60 * 1000 : 15 * 60 * 1000;
-				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), Math.max(cap, base));
+				// While a block is active the exponential backoff must not be
+				// stacked on top of the pause: a 30 minute block became a 1 hour
+				// retry (3599s) and the bot sat offline long after Facebook had
+				// lifted it. Retry shortly after the pause ends; the timer
+				// re-checks the block and defers again if it was extended.
+				const delay = blockedNow
+					? Math.min(blockGuard.remainingMs() + 90 * 1000, cap)
+					: Math.min(base * Math.pow(2, listenerRetryAttempt), Math.max(cap, base));
 				listenerRetryAttempt++;
 				log.warn("LISTEN_MQTT", `Listener retry #${listenerRetryAttempt} in ${Math.round(delay / 1000)}s (${reason}).`);
 				try { writeLoginGuard({ listenerAttempt: listenerRetryAttempt, listenerNextAt: Date.now() + delay, listenerStampKey: sessionStamp() }); } catch (_) {}
