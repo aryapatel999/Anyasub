@@ -1,6 +1,6 @@
 {
   "name": "aliya-bot",
-  "version": "5.1.4",
+  "version": "5.1.5",
   "description": "Messenger bot — Aliya Official V5 (stable GoatBot build, SakuraBot_V2 cmds merged, fresh deps)",
   "main": "index.js",
   "engines": {

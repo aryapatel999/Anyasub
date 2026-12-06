@@ -19,6 +19,7 @@ const login = defaultRequire(`${process.cwd()}/fb-chat-api`);
 const qr = new (defaultRequire("qrcode-reader"));
 const Canvas = defaultRequire("canvas");
 const https = defaultRequire("https");
+const crypto = defaultRequire("crypto");
 
 async function getName(userID) {
 	try {
@@ -107,8 +108,17 @@ function writeLoginGuard(patch) {
 	} catch (e) { /* the guard is best effort and must never break login */ }
 }
 function loginStampKey(appState) {
+	// Identity of the actual cookie pair, hashed. The old
+	// `${c_user}:${largestNumberInXs}` stamp made a restored/rotated state
+	// collide with the dead one it replaced (same c_user, same largest xs
+	// number), so the login guard treated the recovery retry as same-state
+	// hammering and imposed the 15-minute cooldown on it. A different xs —
+	// pasted, restored from MongoDB, or rotated by Facebook — is a new stamp
+	// and bypasses the cooldown immediately, as originally intended.
 	const uid = (appState || []).find(c => c && c.key === "c_user");
-	return `${uid && uid.value != null ? uid.value : ""}:${stateStamp(appState)}`;
+	const xs = (appState || []).find(c => c && c.key === "xs");
+	const basis = `${uid && uid.value != null ? uid.value : ""}:${xs && xs.value != null ? xs.value : ""}`;
+	return crypto.createHash("sha1").update(basis).digest("hex").slice(0, 16);
 }
 function currentStateStampKey() {
 	try {
@@ -117,8 +127,8 @@ function currentStateStampKey() {
 		const uid = raw.match(/(?:^|;\s*)c_user=([^;]+)/);
 		const xs = raw.match(/(?:^|;\s*)xs=([^;]+)/);
 		const dec = v => { try { return decodeURIComponent(v); } catch (_) { return v; } };
-		const stamp = xs ? (dec(xs[1]).match(/\d{9,}/g) || []).reduce((m, n) => Math.max(m, Number(n)), 0) : 0;
-		return `${uid ? dec(uid[1]) : ""}:${stamp}`;
+		const basis = `${uid ? dec(uid[1]) : ""}:${xs ? dec(xs[1]) : ""}`;
+		return crypto.createHash("sha1").update(basis).digest("hex").slice(0, 16);
 	} catch (_) { return null; }
 }
 
