@@ -156,6 +156,10 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
       clearTimeout(rTimeout);
       rTimeout = null;
     }
+    if (transportTimer) {
+      clearTimeout(transportTimer);
+      transportTimer = null;
+    }
     // Already stopping/stopped: never call end() twice on the same socket,
     // but still tell the caller that it is safe to continue.
     if (reconnecting) return finish();
@@ -195,6 +199,35 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   // the bot with no listener, and a close-only death used to leave the process
   // looking online forever (it received nothing and never retried).
   let failureReported = false;
+  // Transport-level grace reconnect: a transient network drop (ECONNRESET,
+  // timeout, clean server close) is retried on this same socket with a
+  // short escalating delay first. Only when those attempts are exhausted
+  // (or Facebook actively refuses the session) does the failure go to the
+  // bot, whose own persisted backoff then owns the reconnect. This keeps
+  // brief blips from becoming full listener recreations + sync lookups.
+  let transportRetries = 0;
+  let transportTimer = null;
+  function scheduleTransportReconnect(text) {
+    if (reconnecting || failureReported) return false;
+    if (transportTimer) return true;
+    if (/server unavailable|connection refused|not logged in|blocked|unauthorized/i.test(text)) return false;
+    if (transportRetries >= 4) return false;
+    transportRetries++;
+    const delay = Math.min(30000, 2000 * Math.pow(2, transportRetries - 1) + Math.floor(Math.random() * 500));
+    utils.warn("MQTT transient error (" + text + "); transport reconnect " + transportRetries + "/4 in " + Math.round(delay / 1000) + "s");
+    transportTimer = setTimeout(() => {
+      transportTimer = null;
+      if (reconnecting || failureReported) return;
+      try { mqttClient.reconnect(); }
+      catch (e) {
+        utils.error("listenMqtt transport reconnect", e);
+        reportFailure("Connection closed unexpectedly");
+        try { stopListening(true); } catch (_) {}
+      }
+    }, delay);
+    if (transportTimer.unref) transportTimer.unref();
+    return true;
+  }
   function reportFailure(message) {
     if (failureReported || reconnecting) return;
     failureReported = true;
@@ -209,6 +242,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   mqttClient.on('error', function(err) {
     // Controlled reconnect: this socket is already being replaced.
     if (reconnecting) return;
+    if (scheduleTransportReconnect(String((err && (err.message || err.code)) || err || ""))) return;
     utils.warn("MQTT socket error: " + (err && (err.message || err.code) || err));
     failureReported = true;
     ctx.__aliyaMqttFailures = Number(ctx.__aliyaMqttFailures || 0) + 1;
@@ -228,6 +262,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   });
 
   mqttClient.on('connect', () => {
+    transportRetries = 0;
     topics.forEach(topicsub => mqttClient.subscribe(topicsub));
     var topic;
     var queue = {
@@ -315,6 +350,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   mqttClient.on('close', () => {
     // Controlled stop (stopListening/end) or already reported by 'error'.
     if (reconnecting || failureReported) return;
+    if (scheduleTransportReconnect("Connection closed unexpectedly")) return;
     // Clean server-side close with reconnectPeriod disabled: nothing would
     // ever reopen this socket. Tell the bot so its own backoff reconnects the
     // listener with the same cookies instead of leaving the bot silent.
@@ -326,6 +362,7 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   mqttClient.on('disconnect', () => {
     // Broker-sent DISCONNECT is also a silent stop: same recovery as 'close'.
     if (reconnecting || failureReported) return;
+    if (scheduleTransportReconnect("Connection closed unexpectedly")) return;
     utils.warn("MQTT broker sent DISCONNECT; requesting a listener reconnect.");
     reportFailure("Connection closed unexpectedly");
     try { stopListening(true); }

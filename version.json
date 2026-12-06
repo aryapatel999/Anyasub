@@ -1,6 +1,6 @@
 [
   {
-    "version": "5.0.7",
+    "version": "5.0.9",
     "date": "2026-12-05T20:49:07.862Z",
     "bot": "Aliya Official",
     "base": "GoatBot V2 base from SakuraBot_V2 + Aliya stable engine (index.js supervisor, Aliya.js)",
@@ -25,7 +25,9 @@
       "sing.js cloud/UX update: arch-aware yt-dlp download (x64/arm64) with executed-binary validation for Render/Replit/Railway, Termux ffmpeg --version exit-8 quirk handled, groupmemberpic-style purple glow/sparkle canvas, user's number reply and the results poster are unsent after successful MP3 delivery, and the delivered MP3 gets a 🦞 reaction.",
       "sing.js download/delete refinements: poster unsends immediately on a valid number pick (the user's own reply cannot be unsent by the bot, FB 5200002, so it is never attempted), 🦞 reaction lands on the requester's message after the ⏳ wait, and downloads try several YouTube player clients in order (some videos only expose formats to certain clients) with MP3 conversion fallback.",
       "Language/message style update (GoatBot V4 standard): handler core messages restyled to the decorated-header and box-header templates — invalid command + suggestion, wrong-syntax, cooldown box, ban and admin/developer/VIP-only notices (en + bn); balance card redesigned in the same boxed style with exp line; help menu/detail headers switched to the decorated style. Handler language files are re-read per message, so no restart is needed.",
-      "balance.js simplified per owner request: boxed header with only Name + Wallet (bank/net worth/exp/tip/footer removed)."
+      "balance.js simplified per owner request: boxed header with only Name + Wallet (bank/net worth/exp/tip/footer removed).",
+      "Listener-refusal hardening after repeated Facebook dropouts on Termux and Render: Sakura stock reconnect (1s mqtt auto-reconnect + 3s listener recreation + ws3 relogin) was deliberately NOT copied — Aliya keeps bot-owned backoff, now with server-unavailable minimum 5 min, refusal count/next-attempt persisted in the login guard across restarts/redeploys, and the initial listener deferred while a persisted refusal backoff is still running. Deployment was suspended so no further Facebook attempts are made while the account cools down.",
+      "listenMqtt long-run hardening: transient transport drops now retry on the same socket with short escalating grace reconnects (max 4, 2s-30s) before falling back to the bot-owned persisted backoff; refusal errors (server unavailable / not logged in / blocked) skip grace and go straight to backoff. New FB state takeover cancels pending listener retries, suppresses old-session reconnects, closes the old socket before exit 7, and retry timers re-check the account stamp before touching Facebook again."
     ],
     "commands": {
       "count": 482,

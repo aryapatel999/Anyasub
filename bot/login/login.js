@@ -110,6 +110,17 @@ function loginStampKey(appState) {
 	const uid = (appState || []).find(c => c && c.key === "c_user");
 	return `${uid && uid.value != null ? uid.value : ""}:${stateStamp(appState)}`;
 }
+function currentStateStampKey() {
+	try {
+		const raw = fs.readFileSync(dirAccount, "utf8");
+		try { return loginStampKey(JSON.parse(raw)); } catch (_) {}
+		const uid = raw.match(/(?:^|;\s*)c_user=([^;]+)/);
+		const xs = raw.match(/(?:^|;\s*)xs=([^;]+)/);
+		const dec = v => { try { return decodeURIComponent(v); } catch (_) { return v; } };
+		const stamp = xs ? (dec(xs[1]).match(/\d{9,}/g) || []).reduce((m, n) => Math.max(m, Number(n)), 0) : 0;
+		return `${uid ? dec(uid[1]) : ""}:${stamp}`;
+	} catch (_) { return null; }
+}
 
 const currentVersion = require(`${process.cwd()}/package.json`).version;
 
@@ -393,13 +404,21 @@ function scheduleAccountRelogin(reason) {
 	// get the account checkpointed or suspended. Code 7 asks the supervisor
 	// for one clean restart that reads the new account.txt from scratch.
 	global.__aliyaOutsideStatePending = true;
+	// The old session must never reconnect again: cancel any pending
+	// listener retry and suppress new ones, then close the old socket
+	// before exiting so the new process is the only live session.
+	global.__aliyaSuppressListenerRetry = true;
+	if (global.__aliyaListenerRetryTimer) {
+		clearTimeout(global.__aliyaListenerRetryTimer);
+		global.__aliyaListenerRetryTimer = null;
+	}
 	accountReloginTimer = setTimeout(async () => {
 		accountReloginTimer = null;
 		log.info("LOGIN FACEBOOK", `${reason}. Restarting the bot with the new account.txt state.`);
 		try {
 			await Promise.race([
 				stopListening(),
-				new Promise(resolve => setTimeout(resolve, 2000))
+				new Promise(resolve => setTimeout(resolve, 5000))
 			]);
 		}
 		catch (_e) { /* the listener is best-effort; the process exit is not */ }
@@ -1399,6 +1418,14 @@ async function startBot(loginWithEmail) {
 			// Only a real checkpoint/suspension may switch accounts (handled below).
 			let mqttReadyOnce = false;
 			let listenerRetryAttempt = 0;
+			// Restore refusals from the persistent guard so a process
+			// restart (PM2/Render redeploy/Android kill) cannot reset
+			// the backoff to 60s and hammer Facebook again.
+			try {
+				const prevGuard = readLoginGuard();
+				if (prevGuard.listenerStampKey === loginStampKey(appState) && Number.isFinite(prevGuard.listenerAttempt))
+					listenerRetryAttempt = Math.max(0, Math.floor(prevGuard.listenerAttempt));
+			} catch (_) {}
 			function cancelListenerRetry() {
 				if (global.__aliyaListenerRetryTimer) {
 					clearTimeout(global.__aliyaListenerRetryTimer);
@@ -1409,10 +1436,15 @@ async function startBot(loginWithEmail) {
 			// Facebook's rate limiter hot and the bot never recovers.
 			function scheduleListenerRetry(reason, hard = false, baseMs = null) {
 				if (global.__aliyaListenerRetryTimer) return;
+				if (global.__aliyaSuppressListenerRetry) return;
 				// A CONNACK "Server unavailable" / "Connection refused" is
 				// Facebook refusing the session. Retrying it every few seconds
 				// turns a temporary refusal into a real account block.
 				let base = baseMs || (hard ? 120000 : 60000); // 2 min / 1 min
+				// Server-unavailable means Facebook is refusing this session
+				// (often a restriction). Even the first retry must wait
+				// minutes — rapid CONNACK retries extend the refusal.
+				if (reason === "server-unavailable") base = Math.max(base, 300000);
 				// 1357001 also blocks the GraphQL call used to start MQTT.
 				// Wait for the shared pause instead of reconnecting every 15m.
 				if (reason === "facebook-blocked")
@@ -1426,8 +1458,19 @@ async function startBot(loginWithEmail) {
 				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), Math.max(cap, base));
 				listenerRetryAttempt++;
 				log.warn("LISTEN_MQTT", `Listener retry #${listenerRetryAttempt} in ${Math.round(delay / 1000)}s (${reason}).`);
+				try { writeLoginGuard({ listenerAttempt: listenerRetryAttempt, listenerNextAt: Date.now() + delay, listenerStampKey: loginStampKey(appState) }); } catch (_) {}
 				global.__aliyaListenerRetryTimer = setTimeout(() => {
 					global.__aliyaListenerRetryTimer = null;
+					// Account state changed while waiting: never reconnect
+					// the old session — the account watcher restarts the
+					// process (exit 7) with the new state instead.
+					try {
+						const nowStamp = currentStateStampKey();
+						if (nowStamp && nowStamp !== loginStampKey(appState)) {
+							log.warn("LISTEN_MQTT", "Account state changed; aborting listener retry for the old session.");
+							return;
+						}
+					} catch (_) {}
 					// The pause may have been extended after this timer was set.
 					// Re-check before touching Facebook again.
 					if (blockGuard.isBlocked()) {
@@ -1500,6 +1543,7 @@ async function startBot(loginWithEmail) {
 				global.__aliyaReadyResetTimer = setTimeout(() => {
 					global.__aliyaReadyResetTimer = null;
 					listenerRetryAttempt = 0;
+					try { writeLoginGuard({ listenerAttempt: 0, listenerNextAt: 0 }); } catch (_) {}
 				}, 60000);
 				if (typeof global.__aliyaReadyResetTimer.unref === "function")
 					global.__aliyaReadyResetTimer.unref();
@@ -1721,8 +1765,24 @@ async function startBot(loginWithEmail) {
 			// ———————————————————— START BOT ———————————————————— //
 			await stopListening();
 			try { if (typeof api.setOptions == "function") api.setOptions({ emitReady: true }); } catch (e) { /* ignore */ }
-			global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
 			global.GoatBot.callBackListen = callBackListen;
+			// Honor a persisted listener backoff across restarts: if the
+			// last boot ended in repeated server-unavailable refusals and
+			// the next attempt is still scheduled in the future, wait for
+			// it instead of poking Facebook again right away.
+			let deferredListener = false;
+			try {
+				const g = readLoginGuard();
+				const remaining = Number(g.listenerNextAt || 0) - Date.now();
+				if (g.listenerStampKey === loginStampKey(appState) && Number(g.listenerAttempt) >= 3 && remaining > 60000) {
+					log.warn("LISTEN_MQTT", `Listener restart deferred; previous refusal backoff ends in ${Math.round(remaining / 60000)} min (persisted across restart).`);
+					const restoredBase = Math.max(300000, Math.round(remaining / Math.pow(2, listenerRetryAttempt)));
+					scheduleListenerRetry("server-unavailable", true, restoredBase);
+					deferredListener = true;
+				}
+			} catch (_) {}
+			if (!deferredListener)
+				global.GoatBot.Listening = api.listenMqtt(createCallBackListen());
 			// No startup timer here. A slow/quiet MQTT connect must never kill a
 			// healthy bot; the handle-uptime supervisor already watches the process.
 			// ——————————————————— UPTIME ——————————————————— //
