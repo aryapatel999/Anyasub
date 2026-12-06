@@ -80,15 +80,20 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     php_override: ""
   };
   const cookies = ctx.jar.getCookies('https://www.facebook.com').join('; ');
-  // Use the endpoint exactly as Facebook issued it at login (same host,
-  // region and sid). Rotating hosts/sids per recreation made every
-  // reconnect look like a brand-new device and encouraged FB resets.
-  // The IPv4-only lookup below already handles the Render AAAA issue
-  // without changing the edge host.
+  // Use the endpoint exactly as Facebook issued it at login (same host and
+  // region). Rotating hosts per recreation made every reconnect look like a
+  // brand-new device and encouraged FB resets. The IPv4-only lookup below
+  // already handles the Render AAAA issue without changing the edge host.
+  // The URL sid must match the session id in the MQTT username (`s`):
+  // Sakura always appends sid=<sessionID> for exactly this reason. Keeping
+  // an embedded sid from the login page while the username carried another
+  // id made Facebook accept the connect, emit READY, then close the sync
+  // socket almost immediately ("Connection closed unexpectedly" right after
+  // login, then CONNACK "Server unavailable" on the retry).
   let host;
   if (ctx.mqttEndpoint) {
     const endpoint = new URL(ctx.mqttEndpoint);
-    if (!endpoint.searchParams.has('sid')) endpoint.searchParams.set('sid', String(sessionID));
+    endpoint.searchParams.set('sid', String(sessionID));
     host = endpoint.toString();
   } else if (ctx.region) {
     host = `wss://edge-chat.facebook.com/chat?region=${ctx.region.toLowerCase()}&sid=${sessionID}`;
