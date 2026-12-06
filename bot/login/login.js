@@ -329,6 +329,12 @@ let changeFbStateByCode = false;
 let latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
 let lastWrittenStateRaw = "";
 let selfWriteUntil = 0;
+// The cookies this process is actually running on. Facebook rotates the
+// session (and we persist it) right after login, so account.txt no longer
+// matches the appState captured at startup. Without this, a listener retry
+// saw its OWN refreshed state as "a new account" and aborted recovery,
+// leaving the bot silently offline. Updated on every bot-owned write.
+let activeSessionStampKey = null;
 let dashBoardIsRunning = false;
 let accountReloginTimer = null;
 
@@ -384,6 +390,9 @@ function stateStamp(state) {
 function writeOwnAppState(state, why) {
 	const clean = filterKeysAppState(state);
 	if (!clean.length) return false;
+	// Remember the identity of the state this process is now using, even if
+	// the cookies are unchanged (then the stamp is the same anyway).
+	activeSessionStampKey = loginStampKey(clean);
 	const raw = JSON.stringify(clean, null, 2);
 	// Do not touch mtime when Facebook returned the same cookies we already
 	// have. A needless rewrite looks like an external state change to the
@@ -1001,6 +1010,9 @@ async function startBot(loginWithEmail) {
 	// login-hammer Facebook. A freshly pasted state has a new stamp and
 	// bypasses the guard immediately.
 	const stampKeyNow = loginStampKey(appState);
+	// Reset the live-session stamp for this attempt. A previous startBot may
+	// have left the rotated post-login stamp behind.
+	activeSessionStampKey = stampKeyNow;
 	const loginGuard = readLoginGuard();
 	if (loginGuard.stampKey === stampKeyNow) {
 		if (loginGuard.restrictedUntil && loginGuard.restrictedUntil > Date.now()) {
@@ -1030,6 +1042,10 @@ async function startBot(loginWithEmail) {
 		global.GoatBot.onReaction = new Map();
 		clearInterval(global.intervalRestartListenMqtt);
 		delete global.intervalRestartListenMqtt;
+		// The stamp of the cookies this listener is running on. It follows
+		// bot-owned refreshes (writeOwnAppState); an external paste keeps a
+		// different stamp and is still treated as a new account.
+		const sessionStamp = () => activeSessionStampKey || loginStampKey(appState);
 
 		if (facebookAccount.i_user)
 			pushI_user(appState, facebookAccount.i_user);
@@ -1436,7 +1452,7 @@ async function startBot(loginWithEmail) {
 			// the backoff to 60s and hammer Facebook again.
 			try {
 				const prevGuard = readLoginGuard();
-				if (prevGuard.listenerStampKey === loginStampKey(appState) && Number.isFinite(prevGuard.listenerAttempt))
+				if (prevGuard.listenerStampKey === sessionStamp() && Number.isFinite(prevGuard.listenerAttempt))
 					listenerRetryAttempt = Math.max(0, Math.floor(prevGuard.listenerAttempt));
 			} catch (_) {}
 			function cancelListenerRetry() {
@@ -1471,7 +1487,7 @@ async function startBot(loginWithEmail) {
 				const delay = Math.min(base * Math.pow(2, listenerRetryAttempt), Math.max(cap, base));
 				listenerRetryAttempt++;
 				log.warn("LISTEN_MQTT", `Listener retry #${listenerRetryAttempt} in ${Math.round(delay / 1000)}s (${reason}).`);
-				try { writeLoginGuard({ listenerAttempt: listenerRetryAttempt, listenerNextAt: Date.now() + delay, listenerStampKey: loginStampKey(appState) }); } catch (_) {}
+				try { writeLoginGuard({ listenerAttempt: listenerRetryAttempt, listenerNextAt: Date.now() + delay, listenerStampKey: sessionStamp() }); } catch (_) {}
 				global.__aliyaListenerRetryTimer = setTimeout(() => {
 					global.__aliyaListenerRetryTimer = null;
 					// Account state changed while waiting: never reconnect
@@ -1479,8 +1495,14 @@ async function startBot(loginWithEmail) {
 					// process (exit 7) with the new state instead.
 					try {
 						const nowStamp = currentStateStampKey();
-						if (nowStamp && nowStamp !== loginStampKey(appState)) {
-							log.warn("LISTEN_MQTT", "Account state changed; aborting listener retry for the old session.");
+						if (nowStamp && nowStamp !== sessionStamp()) {
+							log.warn("LISTEN_MQTT", "Account state changed on disk; this listener belongs to the old session.");
+							// A genuine external paste normally restarts the process via
+							// the account watcher. If that restart was not armed (e.g. the
+							// watcher missed the event), arm it here instead of silently
+							// leaving the bot offline forever.
+							if (!accountReloginTimer && !global.__aliyaOutsideStatePending)
+								scheduleAccountRelogin("Account state changed during listener retry");
 							return;
 						}
 					} catch (_) {}
@@ -1787,7 +1809,7 @@ async function startBot(loginWithEmail) {
 			try {
 				const g = readLoginGuard();
 				const remaining = Number(g.listenerNextAt || 0) - Date.now();
-				if (g.listenerStampKey === loginStampKey(appState) && Number(g.listenerAttempt) >= 3 && remaining > 60000) {
+				if (g.listenerStampKey === sessionStamp() && Number(g.listenerAttempt) >= 3 && remaining > 60000) {
 					log.warn("LISTEN_MQTT", `Listener restart deferred; previous refusal backoff ends in ${Math.round(remaining / 60000)} min (persisted across restart).`);
 					const restoredBase = Math.max(300000, Math.round(remaining / Math.pow(2, listenerRetryAttempt)));
 					scheduleListenerRetry("server-unavailable", true, restoredBase);
