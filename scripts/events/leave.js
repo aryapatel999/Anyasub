@@ -24,7 +24,11 @@ module.exports = {
 		if (threadInfo.settings && threadInfo.settings.sendLeaveMessage === false) return;
 
 		const data = event.logMessageData || {};
-		const leftIDs = data.leftParticipantsFbIds || data.removedParticipants || data.leftParticipants || [];
+		// Real-time log events send leftParticipantFbId (single id); thread
+		// history can send an array. The old keys never existed, so no leave
+		// message was ever posted.
+		const rawLeft = data.leftParticipantsFbIds || data.removedParticipants || data.leftParticipants || data.leftParticipantFbId || [];
+		const leftIDs = Array.isArray(rawLeft) ? rawLeft : [rawLeft];
 		const botID = api.getCurrentUserID();
 
 		for (const rawID of leftIDs) {

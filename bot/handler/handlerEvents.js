@@ -255,6 +255,23 @@ function replaceShortcutInLang(text, prefix, commandName) {
 		.replace(/\{pn\}/g, `${prefix}${commandName}`);
 }
 
+// The default prefix is "(", so a prefix interpolated straight into
+// new RegExp(...) produced /^((\s+|)help/i -> "Unterminated group" and the
+// command name was never stripped from the body. Escape it first.
+function escapeRegExp(value) {
+	return String(value == null ? "" : value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// message.reply can reject (send block, dead socket). A guard notice must
+// never become an unhandled rejection in the log.
+function safeReply(message, text) {
+	try {
+		const result = message.reply(text);
+		if (result && typeof result.catch === "function") result.catch(() => { });
+	}
+	catch (_e) { /* ignore */ }
+}
+
 function getRoleConfig(utils, command, isGroup, threadData, commandName) {
 	let roleConfig;
 	if (utils.isNumber(command.config.role)) {
@@ -267,7 +284,7 @@ function getRoleConfig(utils, command, isGroup, threadData, commandName) {
 	}
 
 	if (isGroup)
-		roleConfig.onStart = threadData.data.setRole?.[commandName] ?? roleConfig.onStart;
+		roleConfig.onStart = threadData?.data?.setRole?.[commandName] ?? roleConfig.onStart;
 
 	for (const key of ["onChat", "onStart", "onReaction", "onReply"]) {
 		if (roleConfig[key] == undefined)
@@ -279,26 +296,26 @@ function getRoleConfig(utils, command, isGroup, threadData, commandName) {
 
 function isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, commandName, message, lang) {
 	const config = global.GoatBot.config;
-	const { adminBot, hideNotiMessage, developerOnly, vipOnly } = config; 
+	const { adminBot, hideNotiMessage = {}, developerOnly, vipOnly } = config; 
     const role = getRole(threadData, senderID); 
 
 	const infoBannedUser = userData.banned || {};
 	if (infoBannedUser.status == true) {
 		const { reason, date } = infoBannedUser;
 		if (hideNotiMessage.userBanned == false)
-			message.reply(getText("userBanned", reason, date, senderID, lang));
+			safeReply(message, getText("userBanned", reason, date, senderID, lang));
 		return true;
 	}
 
 	if (
-		config.adminOnly.enable == true
+		config.adminOnly?.enable == true
 		&& !adminBot.includes(senderID)
 		&& !(config.developer || []).includes(senderID)
 		&& !(config.vipuser || []).includes(senderID)
 		&& !(config.adminOnly.ignoreCommand || []).includes(commandName)
 	) {
 		if (hideNotiMessage.adminOnly == false)
-			message.reply(global.utils.getText({ lang, head: "handlerEvents" }, "onlyAdminBot", null, null, null, lang));
+			safeReply(message, global.utils.getText({ lang, head: "handlerEvents" }, "onlyAdminBot", null, null, null, lang));
 		return true;
 	}
 	
@@ -308,7 +325,7 @@ function isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, 
 		&& !(developerOnly?.ignoreCommand || []).includes(commandName)
 	) {
 		if ((hideNotiMessage.developerOnly ?? false) == false) 
-			message.reply(global.utils.getText({ lang, head: "handlerEvents" }, "onlyDeveloper", null, null, null, lang)); 
+			safeReply(message, global.utils.getText({ lang, head: "handlerEvents" }, "onlyDeveloper", null, null, null, lang));
 		return true;
 	}
     
@@ -318,26 +335,26 @@ function isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, 
 		&& !(vipOnly?.ignoreCommand || []).includes(commandName)
 	) {
 		if ((hideNotiMessage.vipOnly ?? false) == false)
-			message.reply(global.utils.getText({ lang, head: "handlerEvents" }, "onlyVipUserGlobal", null, null, null, lang));
+			safeReply(message, global.utils.getText({ lang, head: "handlerEvents" }, "onlyVipUserGlobal", null, null, null, lang));
 		return true;
 	}
 
 	if (isGroup == true) {
 		if (
-			threadData.data.onlyAdminBox === true
-			&& !(threadData.adminIDs || []).includes(senderID)
-			&& !(threadData.data.ignoreCommanToOnlyAdminBox || []).includes(commandName)
+			threadData?.data?.onlyAdminBox === true
+			&& !(threadData?.adminIDs || []).includes(senderID)
+			&& !(threadData?.data?.ignoreCommanToOnlyAdminBox || []).includes(commandName)
 		) {
-			if (!threadData.data.hideNotiMessageOnlyAdminBox)
-				message.reply(getText("onlyAdminBox", null, null, null, lang));
+			if (!threadData?.data?.hideNotiMessageOnlyAdminBox)
+				safeReply(message, getText("onlyAdminBox", null, null, null, lang));
 			return true;
 		}
 
-		const infoBannedThread = threadData.banned || {};
+		const infoBannedThread = threadData?.banned || {};
 		if (infoBannedThread.status == true) {
 			const { reason, date } = infoBannedThread;
 			if (hideNotiMessage.threadBanned == false)
-				message.reply(getText("threadBanned", reason, date, threadID, lang));
+				safeReply(message, getText("threadBanned", reason, date, threadID, lang));
 			return true;
 		}
 	}
@@ -352,6 +369,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 		const { config, configCommands: { envGlobal, envCommands, envEvents } } = GoatBot;
 		const { autoRefreshThreadInfoFirstTime } = config.database;
 		let { hideNotiMessage = {} } = config;
+		hideNotiMessage = hideNotiMessage || {};
 
 		const { body, messageID, threadID, isGroup } = event;
 
@@ -389,7 +407,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				await threadsData.refreshInfo(threadID);
 			}
 		}
-		if (typeof threadData.settings?.hideNotiMessage == "object")
+		if (threadData?.settings?.hideNotiMessage && typeof threadData.settings.hideNotiMessage == "object")
 			hideNotiMessage = threadData.settings.hideNotiMessage;
 				const prefix = getPrefix(threadID);
 		const role = getRole(threadData, senderID);
@@ -425,10 +443,10 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			removeCommandNameFromBody: function removeCommandNameFromBody(body_, prefix_, commandName_) {
 				if ([body_, prefix_, commandName_].every(x => nullAndUndefined.includes(x)))
 					throw new Error("Please provide parameters");
-				return body_.replace(new RegExp(`^${prefix_}(\\s+|)${commandName_}`, "i"), "").trim();
+				return body_.replace(new RegExp(`^${escapeRegExp(prefix_)}(\\s+|)${escapeRegExp(commandName_)}`, "i"), "").trim();
 			}
 		};
-		const langCode = threadData.data?.lang || config.language || "en";
+		const langCode = threadData?.data?.lang || config.language || "en";
 
 		function createMessageSyntaxError(commandName) {
 			message.SyntaxError = async function () {
@@ -492,7 +510,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 
 			function removeCommandNameFromBody(body_, prefix_, commandName_) {
 				const usedPrefix = isPrefixlessCall ? "" : prefix;
-				return body_.replace(new RegExp(`^${usedPrefix}(\\s+|)${commandName_}`, "i"), "").trim();
+				return body_.replace(new RegExp(`^${escapeRegExp(usedPrefix)}(\\s+|)${escapeRegExp(commandName_)}`, "i"), "").trim();
 			}
 
 			if (isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, commandName, message, langCode))
@@ -558,6 +576,14 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 					return true;
 				}
 				globalCommandTimestamps.set(senderID, dateNow);
+				// Long-running bot: keep the per-user throttle map bounded.
+				if (globalCommandTimestamps.size > 20000) {
+					let drop = globalCommandTimestamps.size - 15000;
+					for (const key of globalCommandTimestamps.keys()) {
+						globalCommandTimestamps.delete(key);
+						if (--drop <= 0) break;
+					}
+				}
 			}
 
 			if (!client.countDown[commandName]) client.countDown[commandName] = {};
@@ -794,7 +820,10 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				return;
 			}
 
-			Reply.delete = () => onReply.delete(messageID);
+			// Reply.delete must remove the entry keyed by the BOT message the
+			// user replied to. messageID is the user's new message, so the old
+			// code deleted nothing and one-shot replies stayed active forever.
+			Reply.delete = () => onReply.delete(event.messageReply.messageID);
 			const commandName = Reply.commandName;
 			if (!commandName) return;
 			const command = GoatBot.commands.get(commandName);

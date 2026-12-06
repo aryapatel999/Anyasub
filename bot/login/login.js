@@ -1842,7 +1842,7 @@ async function startBot(loginWithEmail) {
 					if (event.body && event.threadID) {
 						const prefix = getPrefix(event.threadID);
 						if (event.body.startsWith(prefix))
-							return api.sendMessage(getText('login', 'userBanned'), event.threadID);
+							return Promise.resolve(api.sendMessage(getText('login', 'userBanned'), event.threadID)).catch(() => { });
 						return;
 					}
 					else
@@ -1852,7 +1852,7 @@ async function startBot(loginWithEmail) {
 				const handlerAction = require("../handler/handlerAction.js")(api, threadModel, userModel, dashBoardModel, globalModel, usersData, threadsData, dashBoardData, globalData);
 
 				if (hasBanned === false)
-					handlerAction(event);
+					handlerAction(event).catch(err => log.err("HANDLER", "Event handling failed", err && (err.message || err)));
 				else
 					return log.err('GBAN', getText('login', 'youAreBanned'));
 			}

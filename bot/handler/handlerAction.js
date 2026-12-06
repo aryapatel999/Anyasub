@@ -38,34 +38,48 @@ module.exports = (api, threadModel, userModel, dashBoardModel, globalModel, user
 			presence, read_receipt
 		} = handlerChat;
 
+		// Every handler below is async and was called without a catch. A failed
+		// send (block / dead socket) then surfaced as an unhandled rejection.
+		const run = (fn, name) => {
+			if (typeof fn !== "function") return;
+			try {
+				const result = fn();
+				if (result && typeof result.catch === "function")
+					result.catch(err => console.error(`[ALIYA HANDLER] ${name} failed:`, err && (err.message || err)));
+			}
+			catch (err) {
+				console.error(`[ALIYA HANDLER] ${name} failed:`, err && (err.message || err));
+			}
+		};
+
 		// run any event
-		onAnyEvent();
+		run(onAnyEvent, "onAnyEvent");
 
 		switch (event.type) {
 			case "message":
 			case "message_reply":
 			case "message_unsend":
-				onFirstChat();
-				onChat();
-				onStart();
-				onReply();
+				run(onFirstChat, "onFirstChat");
+				run(onChat, "onChat");
+				run(onStart, "onStart");
+				run(onReply, "onReply");
 				break;
 
 			case "event":
-				handlerEvent();
-				onEvent();
+				run(handlerEvent, "handlerEvent");
+				run(onEvent, "onEvent");
 				break;
 
 			case "message_reaction":
-				onReaction();
+				run(onReaction, "onReaction");
 
-				const { delete: del, kick } = global.GoatBot.config?.reactBy || { delete: [], kick: [] };
+				const { delete: del = [], kick = [] } = global.GoatBot.config?.reactBy || {};
 
 				// 🗑️ Delete message
 				if (del.includes(event.reaction)) {
 					if (event.senderID === api.getCurrentUserID()) {
 						if (global.GoatBot.config?.vipuser?.includes(event.userID)) {
-							api.unsendMessage(event.messageID);
+							try { Promise.resolve(api.unsendMessage(event.messageID)).catch(() => { }); } catch (_) { }
 						}
 					}
 				}
@@ -87,17 +101,17 @@ module.exports = (api, threadModel, userModel, dashBoardModel, globalModel, user
 						(global.GoatBot.config.adminBot || []).map(String).includes(reactor) ||
 						(global.GoatBot.config.vipuser || []).map(String).includes(reactor);
 					if (event.senderID === api.getCurrentUserID() && allowed) {
-						try { api.unsendMessage(event.messageID); } catch (err) { /* ignore */ }
+						try { Promise.resolve(api.unsendMessage(event.messageID)).catch(() => { }); } catch (err) { /* ignore */ }
 					}
 				}
 				break;
 
 			case "presence":
-				presence();
+				run(presence, "presence");
 				break;
 
 			case "read_receipt":
-				read_receipt();
+				run(read_receipt, "read_receipt");
 				break;
 
 			default:

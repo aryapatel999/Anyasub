@@ -23,7 +23,7 @@ module.exports = {
 				case "log:subscribe": {
 					const { addedParticipants } = logMessageData;
 					const threadInfo_Fca = await api.getThreadInfo(threadID);
-					threadsData.refreshInfo(threadID, threadInfo_Fca);
+					await threadsData.refreshInfo(threadID, threadInfo_Fca);
 
 					for (const user of addedParticipants) {
 						let oldData = members.find(member => member.userID === user.userFbId);

@@ -73,7 +73,11 @@ function wrapReaction(api, name) {
 		if (delay <= 0) return invoke();
 		const cb = args.find(arg => typeof arg === "function");
 		if (cb) {
-			setTimeout(invoke, delay);
+			// A throw inside a timer would escape as an uncaughtException.
+			setTimeout(() => {
+				try { invoke(); }
+				catch (err) { try { cb(err); } catch (_e) { /* ignore */ } }
+			}, delay);
 			return;
 		}
 		return new Promise((resolve, reject) => {
