@@ -167,12 +167,16 @@ async function recoverLocal(accountFile, localRaw) {
                 return false;
         }
         if (sameCookies(localState, remote.state)) return false;
-        const localStamp = xsStamp(localState);
-        const remoteStamp = xsStamp(remote.state);
-        if (localStamp && remoteStamp && remoteStamp <= localStamp) {
-                console.warn("[SESSION_STORE] Local session is newer than the saved copy; keeping account.txt.");
-                return false;
-        }
+        // NOTE: no xs-stamp comparison here. This runs only AFTER Facebook
+        // has just rejected the local state, so the local copy is dead by
+        // definition. The stamp heuristic (largest number inside xs) is not
+        // a recency measure — a browser-exported xs can carry a farther
+        // expiry than the rotated one Facebook issued at login — and it
+        // reliably blocked every restore on Render ("Local session is newer
+        // than the saved copy") while the bot sat offline. Any different
+        // saved state for the same account is worth one try.
+        console.warn("[SESSION_STORE] Local state was rejected; restoring the last saved session from MongoDB.");
+        void xsStamp;
         fs.writeFileSync(accountFile, JSON.stringify(remote.state, null, 2));
         try { require("./stateBackup").save(remote.state); } catch (_e) { /* backup is best effort */ }
         return true;

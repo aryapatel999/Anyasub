@@ -1,6 +1,6 @@
 [
   {
-    "version": "5.1.3",
+    "version": "5.1.4",
     "date": "2026-12-05T20:49:07.862Z",
     "bot": "Aliya Official",
     "base": "GoatBot V2 base from SakuraBot_V2 + Aliya stable engine (index.js supervisor, Aliya.js)",
@@ -31,7 +31,8 @@
       "Stable MQTT session identity: sid/GUID and the Facebook-issued edge endpoint are now reused across listener recreations instead of rotating hosts and minting a fresh random sid/GUID per recreation (which looked like a new device joining repeatedly and encouraged session resets). IPv4 forcing for Render is kept.",
       "Session fingerprint fix after Render/Termux dropouts minutes after READY: removed the forced old Android Chrome UA override in login (cookies generated in a desktop browser kept getting their sync socket killed); bot now uses the stock fb-chat-api default UA like SakuraBot_V2. updatePresence/listenTyping restored to Sakura-proven true values, and the stale-seqid GraphQL refresh threshold raised from 3 to 8 consecutive failures to avoid sync lookups during refusals.",
       "MQTT endpoint sid now always matches the username session id (like SakuraBot_V2): the Facebook-issued host/region are kept, but sid is set to this login's stable sessionID instead of preserving a mismatched embedded sid, which made Facebook close the sync socket seconds after READY.",
-      "Listener recovery rebuilt on the Sakura-proven path: every bot-owned listener recreation now fetches a fresh sync sequence id from GraphQL first (1357001 still falls back to the last id), same-socket grace reconnects with the dead sync token are removed, socket errors pass their real message to the bot (plain transport drops retry in 15s with fresh seq; only CONNACK refusals take the long backoff), and a socket that connects without a /t_ms queue answer within 12s is reported as a sync timeout instead of staying a silent zombie."
+      "Listener recovery rebuilt on the Sakura-proven path: every bot-owned listener recreation now fetches a fresh sync sequence id from GraphQL first (1357001 still falls back to the last id), same-socket grace reconnects with the dead sync token are removed, socket errors pass their real message to the bot (plain transport drops retry in 15s with fresh seq; only CONNACK refusals take the long backoff), and a socket that connects without a /t_ms queue answer within 12s is reported as a sync timeout instead of staying a silent zombie.",
+      "Session-store recovery fix (the real Render redeploy killer): after Facebook rejected the committed account.txt, the MongoDB restore was blocked by an xs-stamp comparison ('Local session is newer than the saved copy') — the largest number inside xs is an expiry, not a recency stamp, so a browser-exported state always won and the bot waited 30 min with a dead state. Recovery now tries any different saved state for the same account once the local one is rejected (same for the local backup file), and the post-login MongoDB save is awaited so a fast redeploy cannot lose the rotated cookies."
     ],
     "commands": {
       "count": 482,

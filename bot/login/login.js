@@ -1116,7 +1116,7 @@ async function startBot(loginWithEmail) {
 						// would silently rotate accounts, which is forbidden.
 						const currentId = backup.userIdOf(currentRaw);
 						const sameAccount = currentId && currentId === backup.userIdOf(backupRaw);
-						if (stateStamp(backupRaw) > stateStamp(currentRaw) && backup.isValidState(backupRaw) && sameAccount) {
+						if (backup.isValidState(backupRaw) && sameAccount) {
 							writeFileSync(dirAccount, backupRaw);
 							latestChangeContentAccount = fs.statSync(dirAccount).mtimeMs;
 							global.__aliyaStartBusy = false;
@@ -1155,7 +1155,10 @@ async function startBot(loginWithEmail) {
 			// container always has a durable copy of the working session.
 			try {
 				const liveState = typeof api.getAppState === "function" ? api.getAppState() : null;
-				if (liveState && liveState.length) Promise.resolve().then(() => remoteState.save(liveState)).catch(() => { });
+				// Awaited on purpose: this durable copy is the only thing that
+				// survives a Render redeploy (account.txt resets to the committed
+				// copy). Fire-and-forget lost the race against fast deploys.
+				if (liveState && liveState.length) await remoteState.save(liveState).catch(() => { });
 			}
 			catch (_e) { /* the session store is best effort */ }
 			// Commands call getThreadInfo on every use. Cache it for 5 minutes so
