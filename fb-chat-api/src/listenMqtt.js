@@ -49,8 +49,13 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
   //TODO: Move to ctx when implemented
   var chatOn = ctx.globalOptions.online;
   var foreground = false;
-  const sessionID = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER) + 1;
-  const GUID = utils.getGUID()
+  // Stable per-login MQTT identity: FB ties a session to sid/GUID/device.
+  // Recreating the listener with a fresh random sid/GUID every time looks
+  // like a new device joining repeatedly, which gets the session reset.
+  // Sakura avoided this by almost never recreating the socket; we keep
+  // the same identity across bot-owned listener recreations instead.
+  const sessionID = ctx.__aliyaSessionID || (ctx.__aliyaSessionID = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER) + 1);
+  const GUID = ctx.__aliyaGuid || (ctx.__aliyaGuid = utils.getGUID());
   const username = {
     u: ctx.userID,
     s: sessionID,
@@ -75,15 +80,21 @@ function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
     php_override: ""
   };
   const cookies = ctx.jar.getCookies('https://www.facebook.com').join('; ');
-  const attempt = Number(ctx.__aliyaMqttAttempt || 0);
-  ctx.__aliyaMqttAttempt = attempt + 1;
-  const edgeHost = MQTT_HOSTS[attempt % MQTT_HOSTS.length];
-  // ctx.mqttEndpoint is always present in index.js, so rotate inside it too.
-  // Otherwise every retry would hit the same unreachable AAAA address.
-  const endpoint = new URL(ctx.mqttEndpoint || `wss://${edgeHost}/chat`);
-  endpoint.hostname = edgeHost;
-  endpoint.searchParams.set('sid', String(sessionID));
-  const host = endpoint.toString();
+  // Use the endpoint exactly as Facebook issued it at login (same host,
+  // region and sid). Rotating hosts/sids per recreation made every
+  // reconnect look like a brand-new device and encouraged FB resets.
+  // The IPv4-only lookup below already handles the Render AAAA issue
+  // without changing the edge host.
+  let host;
+  if (ctx.mqttEndpoint) {
+    const endpoint = new URL(ctx.mqttEndpoint);
+    if (!endpoint.searchParams.has('sid')) endpoint.searchParams.set('sid', String(sessionID));
+    host = endpoint.toString();
+  } else if (ctx.region) {
+    host = `wss://edge-chat.facebook.com/chat?region=${ctx.region.toLowerCase()}&sid=${sessionID}`;
+  } else {
+    host = `wss://edge-chat.facebook.com/chat?sid=${sessionID}`;
+  }
   const options = {
     clientId: 'mqttwsclient',
     protocolId: 'MQIsdp',
