@@ -1637,10 +1637,15 @@ async function startBot(loginWithEmail) {
 					// cookies; only a real checkpoint/suspension switches accounts.
 					const listenErrorText = errorTextOf(error);
 					const isTransientListenError =
+						// A stop_listen callback is always a dead/refused socket, never a
+						// checkpoint. Without this, a CONNACK refusal emitted as
+						// "Connection refused: undefined" fell into the fatal branch and
+						// no retry was ever scheduled (bot stayed offline until restart).
+						(error && error.type == "stop_listen") ||
 						error.error == "Not logged in" ||
 						error.error == "Not logged in." ||
 						error.error == "Connection refused: Server unavailable" ||
-						/blocked login|server unavailable|connection closed|closed unexpectedly|temporar|timeout|timed out|ECONN|ETIMEDOUT|socket hang up| MQTT/i.test(listenErrorText);
+						/blocked login|server unavailable|connection refused|connection closed|closed unexpectedly|temporar|timeout|timed out|ECONN|ETIMEDOUT|socket hang up| MQTT/i.test(listenErrorText);
 					if (isTransientListenError) {
 						const authLost = /not logged in/i.test(listenErrorText);
 						if (authLost)

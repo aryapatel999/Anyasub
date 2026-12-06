@@ -125,7 +125,12 @@ module.exports = {
 
     } catch (err) {
       console.error("Uptime command error:", err);
-      return message.reply({ body: "❌ Error generating uptime status card!" });
+      // If Facebook is temporarily blocking sends (1357001), a second reply
+      // only extends the block. blockGuard has already paused outgoing
+      // messages; skip the fallback text instead of failing again.
+      if (Number(global.__aliyaSendBlockedUntil || 0) > Date.now())
+        return;
+      return message.reply({ body: "❌ Error generating uptime status card!" }).catch(() => {});
     } finally {
       if (fs.existsSync(imagePath)) {
         try {
