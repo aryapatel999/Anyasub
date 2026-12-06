@@ -69,11 +69,13 @@ function cookiesOf(state) {
 }
 
 function sameCookies(a, b) {
+        // Compare only the session cookies. The local file can hold 15
+        // browser cookies while the saved copy holds just the 6 session
+        // ones; comparing map sizes made every state look "different" and
+        // triggered pointless restores of the identical xs.
         const ca = cookiesOf(a);
         const cb = cookiesOf(b);
-        if (ca.size !== cb.size) return false;
-        for (const [key, value] of ca) if (cb.get(key) !== value) return false;
-        return true;
+        return ALLOWED_KEYS.every(k => (ca.get(k) || "") === (cb.get(k) || ""));
 }
 
 // The xs cookie carries an expiry stamp that grows on each rotation. Only a

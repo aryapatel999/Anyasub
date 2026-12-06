@@ -115,19 +115,21 @@ function loginStampKey(appState) {
 	// hammering and imposed the 15-minute cooldown on it. A different xs —
 	// pasted, restored from MongoDB, or rotated by Facebook — is a new stamp
 	// and bypasses the cooldown immediately, as originally intended.
-	const uid = (appState || []).find(c => c && c.key === "c_user");
-	const xs = (appState || []).find(c => c && c.key === "xs");
-	const basis = `${uid && uid.value != null ? uid.value : ""}:${xs && xs.value != null ? xs.value : ""}`;
+	const basis = ["c_user", "xs", "datr", "fr", "sb", "i_user"].map(k => {
+		const hit = (appState || []).find(c => c && c.key === k);
+		return `${k}=${hit && hit.value != null ? hit.value : ""}`;
+	}).join(";");
 	return crypto.createHash("sha1").update(basis).digest("hex").slice(0, 16);
 }
 function currentStateStampKey() {
 	try {
 		const raw = fs.readFileSync(dirAccount, "utf8");
 		try { return loginStampKey(JSON.parse(raw)); } catch (_) {}
-		const uid = raw.match(/(?:^|;\s*)c_user=([^;]+)/);
-		const xs = raw.match(/(?:^|;\s*)xs=([^;]+)/);
 		const dec = v => { try { return decodeURIComponent(v); } catch (_) { return v; } };
-		const basis = `${uid ? dec(uid[1]) : ""}:${xs ? dec(xs[1]) : ""}`;
+		const basis = ["c_user", "xs", "datr", "fr", "sb", "i_user"].map(k => {
+			const m = raw.match(new RegExp(`(?:^|;\\s*)${k}=([^;]+)`));
+			return `${k}=${m ? dec(m[1]) : ""}`;
+		}).join(";");
 		return crypto.createHash("sha1").update(basis).digest("hex").slice(0, 16);
 	} catch (_) { return null; }
 }
