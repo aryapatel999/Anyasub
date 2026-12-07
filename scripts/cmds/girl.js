@@ -11491,15 +11491,27 @@ const fs = global.nodemodule["fs-extra"];
 "https://i.imgur.com/xNOKINt.jpg",
 "https://i.imgur.com/5Sy0mk1.jpg",
 ];
-  var max = Math.floor(Math.random() * 6);  
-var min = Math.floor(Math.random() * 2);
-  var data = await Currencies.getData(event.senderID);
-  var exp =  data.exp;
-  var money = data.money
-      if(money < 200) api.sendMessage({ body: "You need 200$ to see the photo!" },event.threadID,event.messageID)
-          else {
-   Currencies.setData(event.senderID, options = {money: money -200})
-   var callback = () => api.sendMessage({body:`Pictures of pretty girls\nNumber of Photos: ${link.length}\n-200 dollars !`,attachment: fs.createReadStream(__dirname + "/cache/1.jpg")}, event.threadID, () => fs.unlinkSync(__dirname + "/cache/1.jpg"), event.messageID); 
-      return request(encodeURI(link[Math.floor(Math.random() * link.length)] + (max - min))).pipe(fs.createWriteStream(__dirname+"/cache/1.jpg")).on("close",() => callback());
-     }
+  var data = await Currencies.getData(event.senderID) || {};
+  var money = Number(data.money) || 0;
+      if(money < 200) return api.sendMessage({ body: "You need 200$ to see the photo!" },event.threadID,event.messageID);
+   await Currencies.setData(event.senderID, { money: money - 200 });
+   const imgPath = `${__dirname}/cache/girl_${event.senderID}_${Date.now()}.jpg`;
+   let failed = false;
+   const cleanup = () => { try { if (fs.existsSync(imgPath)) fs.unlinkSync(imgPath); } catch (e) { } };
+   const onError = (err) => {
+      if (failed) return;
+      failed = true;
+      cleanup();
+      api.sendMessage({ body: "❌ Could not load the photo: " + (err && err.message ? err.message : err) }, event.threadID, event.messageID);
+   };
+   var callback = () => {
+      if (failed) return;
+      const stream = fs.createReadStream(imgPath);
+      stream.on("error", onError);
+      api.sendMessage({body:`Pictures of pretty girls\nNumber of Photos: ${link.length}\n-200 dollars !`,attachment: stream}, event.threadID, () => cleanup(), event.messageID);
+   };
+   const chosen = link[Math.floor(Math.random() * link.length)];
+   const download = request(chosen);
+   download.on("error", onError);
+   download.pipe(fs.createWriteStream(imgPath).on("error", onError).on("close", () => callback()));
    };
