@@ -1,6 +1,7 @@
 const axios = require("axios");
 const fs = require("fs-extra");
 const { loadImage, createCanvas } = require("canvas");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 const API_BASE = "https://hridoy-api.vercel.app";
 module.exports = {
   config: { name: "mia", aliases: ["miakhalifa"], author: "0xMr_King x ┃ Tanin Islam", countDown: 5, role: 0, category: "Image" },
@@ -20,7 +21,7 @@ module.exports = {
     const text = args.join(" ");
     if (!text) return api.sendMessage({ body: "Enter text!" }, event.threadID, event.messageID);
     const config = (await axios.get(`${API_BASE}/api/images/mia`)).data;
-    const pathImg = __dirname + "/cache/mia.png";
+    const pathImg = tempFile("mia", "png");
     await fs.ensureDir(__dirname + "/cache");
     const res = await axios.get(config.url, { responseType: "arraybuffer" });
     fs.writeFileSync(pathImg, Buffer.from(res.data));
@@ -33,6 +34,6 @@ module.exports = {
     const lines = await this.wrapText(ctx, text, t.maxWidth);
     ctx.fillText(lines.join("\n"), t.x, t.y);
     fs.writeFileSync(pathImg, canvasImg.toBuffer());
-    return api.sendMessage({ attachment: fs.createReadStream(pathImg) }, event.threadID, () => fs.unlinkSync(pathImg), event.messageID);
+    return api.sendMessage({ attachment: fs.createReadStream(pathImg) }, event.threadID, () => safeUnlink(pathImg), event.messageID);
   }
 };

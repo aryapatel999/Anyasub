@@ -19,6 +19,7 @@ module.exports.config = {
 };
 
 module.exports.onStart = async function ({ api, event }) {
+ const { tempFile, safeUnlink } = require("../../func/temp-file");
  const axios = require("axios");
  const request = require("request");
  const fs = require('fs');
@@ -32,14 +33,15 @@ module.exports.onStart = async function ({ api, event }) {
  axios.get(randomUrl).then(response => {
  let videoCount = response.data.count;
  let videoName = response.data.name;
+ let tmp = tempFile("random", "mp4");
  
  let sendVideo = function () {
  api.sendMessage({
  'body': "𝐒𝐏𝐀𝐘𝐒𝐇𝐄𝐀𝐋 𝐑𝐀𝐍𝐃𝐎𝐌 𝐌𝐈𝐗 \nAdded by: [" + videoName + "]\n𝚃𝙾𝚃𝙰𝙻 𝚅𝙸𝙳𝙴𝙾:" + videoCount + "...🎬\n\nMade by 0xMr_King x ┃ Tanin Islam",
- 'attachment': fs.createReadStream(__dirname + "/cache/Shaoon.mp4")
- }, event.threadID, () => fs.unlinkSync(__dirname + "/cache/Shaoon.mp4"), event.messageID);
+ 'attachment': fs.createReadStream(tmp)
+ }, event.threadID, () => safeUnlink(tmp), event.messageID);
  };
  
- request(response.data.url).pipe(fs.createWriteStream(__dirname + "/cache/Shaoon.mp4")).on("close", sendVideo);
+ request(response.data.url).pipe(fs.createWriteStream(tmp)).on("close", sendVideo);
  });
 };

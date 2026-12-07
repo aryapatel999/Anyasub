@@ -1,3 +1,5 @@
+const { tempFile, safeUnlink } = require("../../func/temp-file");
+
 module.exports.config = {
     role: 0,
     countDown: 0,
@@ -37,7 +39,7 @@ module.exports.onStart = async ({ api, event, args }) => {
  let emoji1 = args[0];
  let emoji2 = args[1];
 
- const savePath = __dirname + "/cache/emojimix.png";
+ const savePath = tempFile("emojimix", "png");
 
  try {
  const url = encodeURI(`https://web-api-delta.vercel.app/emojimix?emoji1=${emoji1}&emoji2=${emoji2}`);
@@ -50,7 +52,7 @@ module.exports.onStart = async ({ api, event, args }) => {
  attachment: fs.createReadStream(savePath)
  },
  threadID,
- () => fs.unlinkSync(savePath),
+ () => safeUnlink(savePath),
  messageID
  );
  };

@@ -1,6 +1,7 @@
 // bestie.js
 const fs = require("fs-extra");
 const Canvas = require("canvas");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -66,7 +67,7 @@ module.exports = {
       ctx.restore();
 
       // Save & send
-      const path = __dirname + "/cache/bestie.png";
+      const path = tempFile("bestie", "png");
       const out = fs.createWriteStream(path);
       const stream = canvas.createPNGStream();
       stream.pipe(out);
@@ -77,7 +78,7 @@ module.exports = {
             attachment: fs.createReadStream(path)
           },
           event.threadID,
-          () => fs.unlinkSync(path),
+          () => safeUnlink(path),
           event.messageID
         );
       });

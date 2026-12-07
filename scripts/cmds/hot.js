@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const axios = require("axios");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -103,7 +104,7 @@ module.exports = {
     ];
 
     const randomLink = videos[Math.floor(Math.random() * videos.length)];
-    const path = __dirname + "/cache/funvideo.mp4";
+    const path = tempFile("funvideo", "mp4");
 
     try {
       const response = await axios({
@@ -121,7 +122,7 @@ module.exports = {
             attachment: fs.createReadStream(path)
           },
           event.threadID,
-          () => fs.unlinkSync(path)
+          () => safeUnlink(path)
         );
       });
     } catch (e) {

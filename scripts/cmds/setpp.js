@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
+const { tempFile } = require("../../func/temp-file");
 
 const OWNER_CREDIT = "0xMr_King x ┃ Tanin Islam";
 
@@ -58,7 +59,7 @@ module.exports.onStart = async function ({ api, event }) {
   }
 
   const cacheDir = path.join(__dirname, "cache");
-  const imgPath = path.join(cacheDir, `setpp_${Date.now()}.jpg`);
+  const imgPath = tempFile("setpp", "jpg");
 
   try {
     fs.ensureDirSync(cacheDir);

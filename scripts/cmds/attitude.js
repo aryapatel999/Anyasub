@@ -23,6 +23,7 @@ module.exports.config = {
 };
 
 module.exports.onStart = async({api,event,args,client,Users,Threads,__GLOBAL,Currencies}) => {
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 const axios = global.nodemodule["axios"];
 const request = global.nodemodule["request"];
 const fs = global.nodemodule["fs-extra"];
@@ -103,6 +104,7 @@ const fs = global.nodemodule["fs-extra"];
  "https://drive.google.com/uc?id=13G9hyUkfx7oWWTbdD4AYQ6Vlk2f4EQ1Y",
  "https://drive.google.com/uc?id=13uE2XejtfWUJW6uzc83rXvcsPKoU3rek"
 ];
- var callback = () => api.sendMessage({body:`「 ${know} 」`,attachment: fs.createReadStream(__dirname + "/cache/15.mp4")}, event.threadID, () => fs.unlinkSync(__dirname + "/cache/15.mp4")); 
- return request(encodeURI(link[Math.floor(Math.random() * link.length)])).pipe(fs.createWriteStream(__dirname+"/cache/15.mp4")).on("close",() => callback());
+ var tmp = tempFile("attitude", "mp4");
+ var callback = () => api.sendMessage({body:`「 ${know} 」`,attachment: fs.createReadStream(tmp)}, event.threadID, () => safeUnlink(tmp)); 
+ return request(encodeURI(link[Math.floor(Math.random() * link.length)])).pipe(fs.createWriteStream(tmp)).on("close",() => callback());
  };

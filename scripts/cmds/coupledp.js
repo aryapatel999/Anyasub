@@ -1,5 +1,6 @@
 const axios = require("axios");
 const fs = require("fs-extra");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports.config = {
     role: 0,
@@ -28,20 +29,22 @@ module.exports.config = {
  "https://tanjiro-api.onrender.com/cdp?api_key=tanjiro"
  );
  const maleImg = await axios.get(data.male, { responseType: "arraybuffer" });
- fs.writeFileSync(__dirname + "/cache/img1.png", Buffer.from(maleImg.data, "utf-8"));
+ const img1 = tempFile("coupledp-male", "png");
+ fs.writeFileSync(img1, Buffer.from(maleImg.data, "utf-8"));
  const femaleImg = await axios.get(data.female, { responseType: "arraybuffer" });
- fs.writeFileSync(__dirname + "/cache/img2.png", Buffer.from(femaleImg.data, "utf-8"));
+ const img2 = tempFile("coupledp-female", "png");
+ fs.writeFileSync(img2, Buffer.from(femaleImg.data, "utf-8"));
 
  const msg = "Here is your couple dp";
  const allImages = [
- fs.createReadStream(__dirname + "/cache/img1.png"),
- fs.createReadStream(__dirname + "/cache/img2.png")
+ fs.createReadStream(img1),
+ fs.createReadStream(img2)
  ];
  
  return api.sendMessage({
  body: msg,
  attachment: allImages
- }, event.threadID, event.messageID);
+ }, event.threadID, () => { safeUnlink(img1); safeUnlink(img2); }, event.messageID);
  } catch (error) {
  console.error(error);
  }

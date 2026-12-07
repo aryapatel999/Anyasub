@@ -1,5 +1,6 @@
 const fs = require("fs");
 const axios = require("axios");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -34,12 +35,12 @@ module.exports = {
 
       // ✅ ডাউনলোড ও সেট করা
       const imageURL = attachments[0].url;
-      const pathImg = __dirname + "/cache/groupimage.png";
+      const pathImg = tempFile("groupimage", "png");
       const getData = (await axios.get(imageURL, { responseType: "arraybuffer" })).data;
 
       fs.writeFileSync(pathImg, Buffer.from(getData, "utf-8"));
       await api.changeGroupImage(fs.createReadStream(pathImg), event.threadID);
-      fs.unlinkSync(pathImg);
+      safeUnlink(pathImg);
 
       return api.sendMessage({ body: "✅ | গ্রুপ প্রোফাইল ছবি সফলভাবে পরিবর্তন হয়েছে!" }, event.threadID, event.messageID);
     } catch (error) {

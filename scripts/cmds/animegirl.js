@@ -25,6 +25,7 @@ module.exports.config = {
 };
 
 module.exports.onStart = async({api,event,args,Users,Threads,Currencies}) => {
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 const axios = global.nodemodule["axios"];
 const request = global.nodemodule["request"];
 const fs = global.nodemodule["fs-extra"];
@@ -102,8 +103,9 @@ const fs = global.nodemodule["fs-extra"];
      "https://i.imgur.com/AXmBgGk.jpg"
      
     ];
-      var callback = () => api.sendMessage({body:`Random Loli Pic\nNumber of photos: ${link.length}`,attachment: fs.createReadStream(__dirname + "/cache/1.jpg")}, event.threadID, () => fs.unlinkSync(__dirname + "/cache/1.jpg"), event.messageID);  
-      return request(encodeURI(link[Math.floor(Math.random() * link.length)])).pipe(fs.createWriteStream(__dirname+"/cache/1.jpg")).on("close",() => callback()); 
+      var tmp = tempFile("animegirl", "jpg");
+      var callback = () => api.sendMessage({body:`Random Loli Pic\nNumber of photos: ${link.length}`,attachment: fs.createReadStream(tmp)}, event.threadID, () => safeUnlink(tmp), event.messageID);  
+      return request(encodeURI(link[Math.floor(Math.random() * link.length)])).pipe(fs.createWriteStream(tmp)).on("close",() => callback()); 
     
 
 }

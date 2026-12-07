@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const axios = require("axios");
 const { loadImage, createCanvas } = require("canvas");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -67,8 +68,8 @@ module.exports = {
       const bgLink = backgrounds[Math.floor(Math.random() * backgrounds.length)];
 
       // ক্যাশ ফোল্ডার তৈরি
-      const bgPath = __dirname + "/cache/hack_bg.png";
-      const avatarPath = __dirname + "/cache/hack_avatar.png";
+      const bgPath = tempFile("hack_bg", "png");
+      const avatarPath = tempFile("hack_avatar", "png");
 
       // প্রোফাইল ছবি নামানো
       const avatarData = (
@@ -109,8 +110,8 @@ module.exports = {
       });
 
       // ক্যাশ পরিষ্কার করা
-      fs.unlinkSync(bgPath);
-      fs.unlinkSync(avatarPath);
+      safeUnlink(bgPath);
+      safeUnlink(avatarPath);
     } catch (err) {
       console.error(err);
       message.reply({ body: "❌ কিছু ভুল হয়েছে!" });

@@ -1,11 +1,15 @@
 [
   {
     "version": "5.1.18",
-    "date": "2026-12-07T15:09:01.430Z",
+    "date": "2026-12-07T15:21:17.127Z",
     "bot": "Aliya Official",
     "base": "GoatBot V2 base from SakuraBot_V2 + Aliya stable engine (index.js supervisor, Aliya.js)",
     "changes": [
       "Runtime login guard is no longer tracked in git. database/data/login-guard.json is now gitignored, so a stale restrictedUntil or listener backoff written by a previous run can never be deployed back and delay the next login. The bot recreates the file on demand.",
+      "New func/temp-file.js gives every media command a unique per-call cache path and a non-throwing cleanup helper. 26 commands no longer write to shared fixed names like cache/1.png or cache/15.mp4. Concurrent users can no longer receive each other's media, and a cleanup callback can no longer delete a file that another send is still reading or throw ENOENT and crash the process.",
+      "pp.js filename template was broken: the UID was not interpolated, so every attachment in a multi-user call pointed at the same file (all pictures showed the last one). Now each image gets its own unique path.",
+      "scan.js left every downloaded QR image in cache forever; it now deletes its own file in a finally block.",
+      "coupledp.js never deleted its two cache images; it now cleans both after sending.",
       "Version files refreshed: package.json, version.json, versions.json and fb-chat-api/package.json are now 5.1.18."
     ],
     "commands": {

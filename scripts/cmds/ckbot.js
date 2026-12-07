@@ -24,8 +24,10 @@ module.exports.config = {
 };
 
 module.exports.onStart = async ({ api, event, args }) => {
+    const { tempFile, safeUnlink } = require("../../func/temp-file");
     const fs = global.nodemodule["fs-extra"];
     const request = global.nodemodule["request"];
+    const tmp = tempFile("ckbot", "png");
     const threadSetting = global.data.threadData.get(parseInt(event.threadID)) || {};
     const prefix = (threadSetting.hasOwnProperty("PREFIX")) ? threadSetting.PREFIX : getPrefix();
 
@@ -51,13 +53,13 @@ module.exports.onStart = async ({ api, event, args }) => {
         if (!img) return api.sendMessage(msg, event.threadID, event.messageID);
 
         let callback = () => api.sendMessage(
-            { body: msg, attachment: fs.createReadStream(__dirname + "/cache/1.png") },
+            { body: msg, attachment: fs.createReadStream(tmp) },
             event.threadID,
-            () => fs.unlinkSync(__dirname + "/cache/1.png"),
+            () => safeUnlink(tmp),
             event.messageID
         );
 
-        return request(encodeURI(img)).pipe(fs.createWriteStream(__dirname + '/cache/1.png')).on('close', () => callback());
+        return request(encodeURI(img)).pipe(fs.createWriteStream(tmp)).on('close', () => callback());
     }
 
     // ===== Admin Info =====
@@ -74,15 +76,15 @@ module.exports.onStart = async ({ api, event, args }) => {
         let callback = () => api.sendMessage(
             {
                 body: `———»ADMIN BOT«———\n❯ Name: ${adminName}\n❯ Facebook: https://facebook.com/${adminUID}\n❯ Thanks for using ${getBotName()} bot`,
-                attachment: fs.createReadStream(__dirname + "/cache/1.png")
+                attachment: fs.createReadStream(tmp)
             },
             event.threadID,
-            () => fs.unlinkSync(__dirname + "/cache/1.png"),
+            () => safeUnlink(tmp),
             event.messageID
         );
 
         return request(encodeURI(`https://graph.facebook.com/${adminUID}/picture?height=720&width=720`))
-            .pipe(fs.createWriteStream(__dirname + '/cache/1.png'))
+            .pipe(fs.createWriteStream(tmp))
             .on('close', () => callback());
     }
 
@@ -107,15 +109,15 @@ module.exports.onStart = async ({ api, event, args }) => {
         let callback = () => api.sendMessage(
             {
                 body: `Name: ${name}\nProfile URL: ${profileUrl}\nUID: ${id}\nGender: ${gender}\nFriend with bot: ${isFriend}`,
-                attachment: fs.createReadStream(__dirname + "/cache/1.png")
+                attachment: fs.createReadStream(tmp)
             },
             event.threadID,
-            () => fs.unlinkSync(__dirname + "/cache/1.png"),
+            () => safeUnlink(tmp),
             event.messageID
         );
 
         return request(encodeURI(`https://graph.facebook.com/${id}/picture?height=720&width=720&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`))
-            .pipe(fs.createWriteStream(__dirname + '/cache/1.png'))
+            .pipe(fs.createWriteStream(tmp))
             .on('close', () => callback());
     }
 };

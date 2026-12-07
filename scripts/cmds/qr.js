@@ -26,6 +26,7 @@ module.exports.onStart = async function ({ api, event, args }) {
   const { createReadStream, unlinkSync } = global.nodemodule["fs-extra"];
   const QRCode = global.nodemodule["qrcode"];
   const Jimp = global.nodemodule["jimp"];
+  const { tempFile, safeUnlink } = require("../../func/temp-file");
   const text = args.join(" ");
 
   if (!text)
@@ -35,8 +36,8 @@ module.exports.onStart = async function ({ api, event, args }) {
       event.messageID
     );
 
-  const qrPath = __dirname + "/cache/qr.png";
-  const finalPath = __dirname + "/cache/love_qr.png";
+  const qrPath = tempFile("qr", "png");
+  const finalPath = tempFile("love_qr", "png");
 
   try {
     // 🔴 Generate red-pink QR
@@ -77,8 +78,8 @@ module.exports.onStart = async function ({ api, event, args }) {
       },
       event.threadID,
       () => {
-        unlinkSync(qrPath);
-        unlinkSync(finalPath);
+        safeUnlink(qrPath);
+        safeUnlink(finalPath);
       },
       event.messageID
     );

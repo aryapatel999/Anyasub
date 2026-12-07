@@ -22,7 +22,9 @@ module.exports.config = {
 };
 
 module.exports.onStart = async({api, event, args}) => {
+	const { tempFile, safeUnlink } = require("../../func/temp-file");
 	const fs = global.nodemodule["fs-extra"];
+	const tmp = tempFile("group", "png");
 	const request = global.nodemodule["request"];
 	 if (args.length == 0) return api.sendMessage({ body: `You can use:\n/groupemoji [icon]\n\n/groupname [the box name needs to be changed]\n\n/groupimage [rep any image needs to be set as group chat image]\n\n/gcadmin [tag] => it will give qtv to the person tagged\n\n/groupinfo => All group information !
 ` }, event.threadID, event.messageID);
@@ -70,8 +72,8 @@ if (args[0] == "image") {
 if (event.type !== "message_reply") return api.sendMessage({ body: "❌ You must reply to a certain audio, video, or photo" }, event.threadID, event.messageID);
 	if (!event.messageReply.attachments || event.messageReply.attachments.length == 0) return api.sendMessage({ body: "❌ You must reply to a certain audio, video, or photo" }, event.threadID, event.messageID);
 	if (event.messageReply.attachments.length > 1) return api.sendMessage({ body: `Please reply only one audio, video, photo!` }, event.threadID, event.messageID);
-	 var callback = () => api.changeGroupImage(fs.createReadStream(__dirname + "/cache/1.png"), event.threadID, () => fs.unlinkSync(__dirname + "/cache/1.png"));	
-      return request(encodeURI(event.messageReply.attachments[0].url)).pipe(fs.createWriteStream(__dirname+'/cache/1.png')).on('close',() => callback());
+	 var callback = () => api.changeGroupImage(fs.createReadStream(tmp), event.threadID, () => safeUnlink(tmp));	
+      return request(encodeURI(event.messageReply.attachments[0].url)).pipe(fs.createWriteStream(tmp)).on('close',() => callback());
       };
 if (args[0] == "info") {
 		var threadInfo = await api.getThreadInfo(event.threadID);
@@ -113,14 +115,14 @@ const name = infu[qtv2[i].id].name;
 				api.sendMessage(
 					{
 						body: `GC Name: ${threadName}\nGC ID: ${id}\n${pdd} Approve: ${pd}\nEmoji: ${icon}\n-Information:\nTotal ${threadMem} members\nMale ${nam} members \nFemale: ${nu} members\n\nWith ${qtv} Administrators include:\n${listad}\nTotal number of messages: ${sl} msgs.`,
-						attachment: fs.createReadStream(__dirname + '/cache/1.png')
+						attachment: fs.createReadStream(tmp)
 					},
 					event.threadID,
-					() => fs.unlinkSync(__dirname + '/cache/1.png'),
+					() => safeUnlink(tmp),
 					event.messageID
 				);
 			return request(encodeURI(`${threadInfo.imageSrc}`))
-				.pipe(fs.createWriteStream(__dirname + '/cache/1.png'))
+				.pipe(fs.createWriteStream(tmp))
 				.on('close', () => callback());
 
 	}	  

@@ -1,6 +1,7 @@
 const axios = require("axios");
 const fs = require("fs-extra");
 const { loadImage, createCanvas } = require("canvas");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -37,8 +38,8 @@ module.exports = {
 
   onStart: async function ({ api, event, usersData }) {
     try {
-      const bgPath = __dirname + "/cache/bgc.png";
-      const avtPath = __dirname + "/cache/avt.png";
+      const bgPath = tempFile("bgc", "png");
+      const avtPath = tempFile("avt", "png");
 
       const mentionID = ((Object.keys(event.mentions).length) ? Object.keys(event.mentions) : (event.messageReply && event.messageReply.senderID ? [event.messageReply.senderID] : []))[0] || event.senderID;
 
@@ -116,8 +117,8 @@ module.exports = {
         },
         event.threadID,
         () => {
-          fs.unlinkSync(bgPath);
-          fs.unlinkSync(avtPath);
+          safeUnlink(bgPath);
+          safeUnlink(avtPath);
         }
       );
     } catch (e) {

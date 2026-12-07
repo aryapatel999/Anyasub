@@ -19,6 +19,7 @@ module.exports.config = {
 
 
 module.exports.onStart = async ({ api, event, args }) => {
+	const { tempFile, safeUnlink } = require("../../func/temp-file");
 	const axios = require('axios');
 	const request = require('request');
 	const fs = require("fs");
@@ -29,7 +30,8 @@ module.exports.onStart = async ({ api, event, args }) => {
         let getURL = res.data.url;
         let ext = getURL.substring(getURL.lastIndexOf(".") + 1);
         var mention = ((Object.keys(event.mentions).length) ? Object.keys(event.mentions) : (event.messageReply && event.messageReply.senderID ? [event.messageReply.senderID] : []))[0];
-                  let tag = event.mentions[mention].replace("@", "");    
+                  let tag = (event.mentions[mention] || "").replace("@", "") || "friend";
+        let tmp = tempFile("slap", ext);
         
  let callback = function () {
             api.setMessageReaction("✅", event.messageID, (err) => {}, true);
@@ -39,11 +41,11 @@ module.exports.onStart = async ({ api, event, args }) => {
           tag: tag,
           id: ((Object.keys(event.mentions).length) ? Object.keys(event.mentions) : (event.messageReply && event.messageReply.senderID ? [event.messageReply.senderID] : []))[0]
         }],
-						attachment: fs.createReadStream(__dirname + `/cache/slap.${ext}`)
-					}, event.threadID, () => fs.unlinkSync(__dirname + `/cache/slap.${ext}`), event.messageID)
+						attachment: fs.createReadStream(tmp)
+					}, event.threadID, () => safeUnlink(tmp), event.messageID)
 				};
  //   }
-        request(getURL).pipe(fs.createWriteStream(__dirname + `/cache/slap.${ext}`)).on("close", callback);
+        request(getURL).pipe(fs.createWriteStream(tmp)).on("close", callback);
 			})
     .catch(err => {
                      api.sendMessage({ body: "Failed to generate gif, be sure that you've tag someone!" }, event.threadID, event.messageID);

@@ -56,10 +56,11 @@ module.exports.wrapText = (ctx, text, maxWidth) => {
 
 module.exports.onStart = async function({ api, event, args }) {
 	let { senderID, threadID, messageID } = event;
+	const { tempFile, safeUnlink } = require("../../func/temp-file");
 	const { loadImage, createCanvas } = require("canvas");
 	const fs = global.nodemodule["fs-extra"];
 	const axios = global.nodemodule["axios"];
-	let pathImg = __dirname + '/cache/trump.png';
+	let pathImg = tempFile("zuck", "png");
 	var text = args.join(" ");
 	if (!text) return api.sendMessage({ body: "Enter the content of the comment on the board" }, threadID, messageID);
 	let getPorn = (await axios.get(`https://i.postimg.cc/gJCXgKv4/zucc.jpg`, { responseType: 'arraybuffer' })).data;
@@ -81,5 +82,5 @@ module.exports.onStart = async function({ api, event, args }) {
 	ctx.beginPath();
 	const imageBuffer = canvas.toBuffer();
 	fs.writeFileSync(pathImg, imageBuffer);
-return api.sendMessage({ attachment: fs.createReadStream(pathImg) }, threadID, () => fs.unlinkSync(pathImg), messageID); 
+return api.sendMessage({ attachment: fs.createReadStream(pathImg) }, threadID, () => safeUnlink(pathImg), messageID); 
 }

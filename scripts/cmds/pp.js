@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const axios = require("axios");
 const path = require("path");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -44,6 +45,7 @@ module.exports = {
 
     const attachments = [];
     const names = [];
+    const files = [];
 
     for (const uid of uids) {
       try {
@@ -57,8 +59,9 @@ module.exports = {
           timeout: 15000
         });
 
-        const filePath = path.join(cacheDir, `pp_\( {uid}_ \){Date.now()}.jpg`);
+        const filePath = tempFile(`pp-${uid}`, "jpg");
         await fs.writeFile(filePath, response.data);
+        files.push(filePath);
         attachments.push(fs.createReadStream(filePath));
       } catch (err) {
         console.error(`[pp] Failed to get picture of ${uid}:`, err.message);
@@ -85,11 +88,7 @@ module.exports = {
       },
       event.threadID,
       async () => {
-        for (const stream of attachments) {
-          try {
-            await fs.remove(stream.path);
-          } catch (e) {}
-        }
+        for (const f of files) safeUnlink(f);
       },
       event.messageID
     );

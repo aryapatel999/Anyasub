@@ -1,6 +1,7 @@
 const axios = require("axios");
 const fs = require("fs-extra");
 const { createCanvas, loadImage } = require("canvas");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 const API_BASE = "https://hridoy-api.vercel.app";
 module.exports = {
   config: { name: "chor", version: "2.0", author: "0xMr_King x ┃ Tanin Islam", countDown: 5, role: 0, category: "Picture", guide: { en: "{pn}" } },
@@ -17,9 +18,9 @@ module.exports = {
     const avatar = await loadImage(avatarRes.data);
     const pos = config.positions.face;
     ctx.save(); ctx.beginPath(); ctx.arc(pos.x+pos.w/2, pos.y+pos.h/2, pos.w/2, 0, Math.PI*2); ctx.clip(); ctx.drawImage(avatar, pos.x, pos.y, pos.w, pos.h); ctx.restore();
-    const pathImg = __dirname + '/cache/chor.jpg'; await fs.ensureDir(__dirname+'/cache');
+    const pathImg = tempFile("chor", "jpg"); await fs.ensureDir(__dirname+'/cache');
     fs.writeFileSync(pathImg, canvas.toBuffer());
     const body = config.messages?.[0] || "মুরগির দুধ চুরি করতে গিয়া ধরা থাইসে_ 🐸👻";
-    api.sendMessage({ body, attachment: fs.createReadStream(pathImg) }, event.threadID, () => fs.unlinkSync(pathImg), event.messageID);
+    api.sendMessage({ body, attachment: fs.createReadStream(pathImg) }, event.threadID, () => safeUnlink(pathImg), event.messageID);
   }
 };

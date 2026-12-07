@@ -1,6 +1,7 @@
 const fs = require("fs-extra");
 const path = require("path");
 const axios = require("axios");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -30,7 +31,7 @@ module.exports = {
       const { data } = await axios.get(url, { responseType: "arraybuffer" });
 
       // 💾 Save as MP3
-      const filePath = path.join(__dirname, "/cache/video.mp3");
+      const filePath = tempFile("video", "mp3");
       fs.writeFileSync(filePath, Buffer.from(data));
 
       // 🔊 Send back as attachment
@@ -38,7 +39,7 @@ module.exports = {
         body: "Mᴘ3 ʀᴇᴀᴅʏ ✅",
         attachment: fs.createReadStream(filePath)
       }, threadID, async () => {
-        fs.unlinkSync(filePath); // Delete after sending
+        safeUnlink(filePath); // Delete after sending
       }, messageID);
 
     } catch (err) {

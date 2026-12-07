@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const request = require("request");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports.config = {
     role: 0,
@@ -48,19 +49,20 @@ module.exports.onStart = async ({ api, event, args }) => {
         let sex = user.gender;
         let gender = sex == 2 ? "Male" : sex == 1 ? "Female" : "Unknown";
 
+        let tmp = tempFile("ckuser", "png");
         let callback = () => api.sendMessage(
             {
                 body: `👤 Name: ${name}\n🔗 Profile: ${url}\n🆔 UID: ${id}\n📛 Username: ${sn}\n🚻 Gender: ${gender}\n🤝 Friend with bot: ${isFriend}`,
-                attachment: fs.createReadStream(__dirname + "/cache/ckuser.png")
+                attachment: fs.createReadStream(tmp)
             },
             event.threadID,
-            () => fs.unlinkSync(__dirname + "/cache/ckuser.png"),
+            () => safeUnlink(tmp),
             event.messageID
         );
 
         return request(
             encodeURI(`https://graph.facebook.com/${id}/picture?height=720&width=720&access_token=6628568379%7Cc1e620fa708a1d5696fb991c1bde5662`)
-        ).pipe(fs.createWriteStream(__dirname + "/cache/ckuser.png")).on("close", () => callback());
+        ).pipe(fs.createWriteStream(tmp)).on("close", () => callback());
 
     } catch (e) {
         return api.sendMessage({ body: "⚠️ User info আনতে সমস্যা হচ্ছে!" }, event.threadID, event.messageID);

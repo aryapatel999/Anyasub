@@ -1,6 +1,7 @@
 const axios = require("axios");
 const fs = require("fs-extra");
 const path = require("path");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports = {
   config: {
@@ -61,7 +62,7 @@ module.exports = {
     ];
 
     const link = links[Math.floor(Math.random() * links.length)];
-    const cachePath = path.join(__dirname, "cache", "sad.mp4");
+    const cachePath = tempFile("sad", "mp4");
 
     try {
       const response = await axios({
@@ -76,23 +77,33 @@ module.exports = {
       response.data.pipe(writer);
 
       writer.on("finish", async () => {
-        await api.sendMessage(
-          {
-            body: `「 ${caption} 」`,
-            attachment: fs.createReadStream(cachePath)
-          },
-          event.threadID
-        );
-        fs.unlinkSync(cachePath);
+        try {
+          await api.sendMessage(
+            {
+              body: `「 ${caption} 」`,
+              attachment: fs.createReadStream(cachePath)
+            },
+            event.threadID
+          );
+        }
+        catch (err) {
+          console.error(err);
+          api.sendMessage({ body: "❌ ভিডিও পাঠাতে সমস্যা হয়েছে!" }, event.threadID);
+        }
+        finally {
+          safeUnlink(cachePath);
+        }
       });
 
       writer.on("error", (err) => {
         console.error(err);
+        safeUnlink(cachePath);
         api.sendMessage({ body: "❌ ভিডিও পাঠাতে সমস্যা হয়েছে!" }, event.threadID);
       });
 
     } catch (error) {
       console.error(error);
+      safeUnlink(cachePath);
       api.sendMessage({ body: "❌ কিছু একটা সমস্যা হয়েছে ভিডিও আনতে।" }, event.threadID);
     }
   }

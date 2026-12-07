@@ -1,5 +1,6 @@
 const fs = require("fs-extra");
 const request = require("request");
+const { tempFile, safeUnlink } = require("../../func/temp-file");
 
 module.exports.config = {
     role: 0,
@@ -58,13 +59,13 @@ module.exports.onStart = async ({ api, event }) => {
  ];
 
  const selectedImage = imgLinks[Math.floor(Math.random() * imgLinks.length)];
- const filePath = `${__dirname}/cache/fb_boy.jpg`;
+ const filePath = tempFile("boypp", "jpg");
 
  const callback = () => {
  api.sendMessage({
  body: " Facebook Boy Profile 🤌",
  attachment: fs.createReadStream(filePath)
- }, event.threadID, () => fs.unlinkSync(filePath));
+ }, event.threadID, () => safeUnlink(filePath));
  };
 
  request(encodeURI(selectedImage)).pipe(fs.createWriteStream(filePath)).on("close", callback);
