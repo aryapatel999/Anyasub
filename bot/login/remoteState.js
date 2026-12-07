@@ -169,6 +169,18 @@ async function recoverLocal(accountFile, localRaw) {
                 return false;
         }
         if (sameCookies(localState, remote.state)) return false;
+        // Never replace a state written AFTER the saved copy. That is either
+        // a fresh paste by the owner or a deploy checkout, and pulling the
+        // older session back is exactly what kept a dead login alive (and the
+        // account restricted). Recover only when the local file is older than
+        // the saved session.
+        let localMtime = 0;
+        try { localMtime = fs.statSync(accountFile).mtimeMs; } catch (_e) { localMtime = 0; }
+        const savedAt = remote.savedAt ? new Date(remote.savedAt).getTime() : 0;
+        if (savedAt && localMtime > savedAt + 60000) {
+                console.warn("[SESSION_STORE] Local state is newer than the saved session; keeping the local state.");
+                return false;
+        }
         // NOTE: no xs-stamp comparison here. This runs only AFTER Facebook
         // has just rejected the local state, so the local copy is dead by
         // definition. The stamp heuristic (largest number inside xs) is not
