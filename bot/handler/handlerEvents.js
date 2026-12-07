@@ -299,7 +299,7 @@ function isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, 
 	const { adminBot, hideNotiMessage = {}, developerOnly, vipOnly } = config; 
     const role = getRole(threadData, senderID); 
 
-	const infoBannedUser = userData.banned || {};
+	const infoBannedUser = userData?.banned || {};
 	if (infoBannedUser.status == true) {
 		const { reason, date } = infoBannedUser;
 		if (hideNotiMessage.userBanned == false)
@@ -461,7 +461,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			let isPrefixlessCall = false;
 			let cleanBody = body;
 
-			const rawNpx = threadData.data?.npxConfig || {};
+			const rawNpx = threadData?.data?.npxConfig || {};
 			const npxConfig = {
 				all: rawNpx.all === true,
 				commands: Array.isArray(rawNpx.commands) ? rawNpx.commands : [],
@@ -498,7 +498,7 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			let commandName = args.shift().toLowerCase();
 			let command = GoatBot.commands.get(commandName) || GoatBot.commands.get(GoatBot.aliases.get(commandName));
 
-			const aliasesData = threadData.data?.aliases || {};
+			const aliasesData = threadData?.data?.aliases || {};
 			for (const cmdName in aliasesData) {
 				if (aliasesData[cmdName].includes(commandName)) {
 					command = GoatBot.commands.get(cmdName);

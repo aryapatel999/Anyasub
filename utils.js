@@ -390,6 +390,10 @@ function message(api, event) {
 					setErrorUptime();
 					throw err;
 				}
+				// Was silent: a dead socket / blocked send looked like success
+				// and callers used an undefined messageID. Keep the bot alive,
+				// but leave a trace in the logs.
+				console.error("[MESSAGE SEND ERROR]", err && (err.message || err));
 			}
 		},
 		reply: async (form, callback) => {
@@ -402,6 +406,7 @@ function message(api, event) {
 					setErrorUptime();
 					throw err;
 				}
+				console.error("[MESSAGE REPLY ERROR]", err && (err.message || err));
 			}
 		},
 		unsend: async (messageID, callback) => await api.unsendMessage(messageID, callback),
