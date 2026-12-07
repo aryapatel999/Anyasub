@@ -295,6 +295,25 @@ global.client = {
 	commandBanned: configCommands.commandBanned || []
 };
 
+// Legacy reply registry. Many older commands (menu, settings, config, theme,
+// cricket, ...) push their pending reply into global.client.handleReply and
+// export handleReply() instead of onReply(). GoatBot v2 only reads
+// GoatBot.onReply, so without this array those commands crashed on the first
+// push ("Cannot read properties of undefined (reading 'push')"). handlerEvents
+// bridges this array back into the modern onReply flow.
+global.client.handleReply = [];
+const legacyReplyPush = global.client.handleReply.push;
+global.client.handleReply.push = function (...items) {
+	const now = Date.now();
+	for (const item of items) {
+		if (item && typeof item === "object" && !item.createdAt) item.createdAt = now;
+		legacyReplyPush.call(this, item);
+	}
+	// Cap the list so a command that never gets a reply cannot grow it forever.
+	if (this.length > 500) this.splice(0, this.length - 500);
+	return this.length;
+};
+
 const utils = require("./utils.js");
 global.utils = utils;
 global.textEngine = require("./textEngine.js");

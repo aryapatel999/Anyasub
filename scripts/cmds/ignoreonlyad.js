@@ -1,5 +1,15 @@
-const ignoreList = global.GoatBot.config.adminOnly.ignoreCommand;
 const fs = require("fs-extra");
+
+// Resolve the list lazily. Reading it at require-time crashed command loading
+// whenever config.json had no adminOnly block (e.g. an older config or a
+// partial config), which took the whole command down with it.
+function getIgnoreList() {
+	const config = global.GoatBot && global.GoatBot.config;
+	if (!config) return [];
+	if (!config.adminOnly || typeof config.adminOnly !== "object") config.adminOnly = {};
+	if (!Array.isArray(config.adminOnly.ignoreCommand)) config.adminOnly.ignoreCommand = [];
+	return config.adminOnly.ignoreCommand;
+}
 
 module.exports = {
 	config: {
@@ -48,6 +58,7 @@ module.exports = {
 	},
 
 	onStart: async function ({ args, message, getLang }) {
+		const ignoreList = getIgnoreList();
 		switch (args[0]) {
 			case "add": {
 				if (!args[1])

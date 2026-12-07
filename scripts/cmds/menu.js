@@ -240,7 +240,10 @@ module.exports.handleReply = async function ({ api, event, handleReply, Threads 
       // ♻️ RESTART
       case "6": {
         return reply(`♻️ ${mono("Restarting...")}`, () => {
-          setTimeout(() => process.exit(1), 1200);
+          // Code 2 = planned restart. Code 1 is the supervisor's crash path
+          // (exponential back-off), which made a user-requested restart look
+          // like a crash and kept the bot offline longer than needed.
+          setTimeout(() => process.exit(2), 1200);
         });
       }
 

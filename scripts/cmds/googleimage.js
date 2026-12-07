@@ -2,11 +2,21 @@ const axios = require("axios");
 const path = require("path");
 const fs = require("fs-extra");
 
+// Each call writes into its own scratch folder and removes ONLY that folder.
+// The old version wrote 1.jpg/2.jpg into the shared scripts/cmds/cache and then
+// deleted the whole cache directory, wiping every other command's files and
+// letting two simultaneous searches overwrite each other's images.
+function makeTempDir() {
+  const dir = path.join(__dirname, "cache", `gimg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  fs.ensureDirSync(dir);
+  return dir;
+}
+
 module.exports = {
   config: {
     name: "googleimage",
     aliases: ["gimg", "googleimg", "gimage"],
-    version: "1.0",
+    version: "1.1",
     author: "0xMr_King x ┃ Tanin Islam",
     role: 0,
     countDown: 5,
@@ -16,6 +26,7 @@ module.exports = {
   },
 
   onStart: async function ({ api, event, args }) {
+    let tempDir = null;
     try {
       const input = args.join(" ").trim();
       if (!input)
@@ -31,17 +42,20 @@ module.exports = {
       if (input.includes("-")) {
         const parts = input.split("-");
         query = parts[0].trim();
-        count = parseInt(parts[1].trim()) || 5;
+        const parsed = parseInt(parts[1].trim(), 10);
+        if (Number.isFinite(parsed) && parsed > 0) count = parsed;
       }
-      if (count > 25) count = 25;
+      if (!query) query = input;
+      count = Math.max(1, Math.min(25, count));
 
       const GITHUB_RAW = "https://raw.githubusercontent.com/Saim-x69x/sakura/main/ApiUrl.json";
-      const rawRes = await axios.get(GITHUB_RAW);
-      const apiBase = rawRes.data.apiv1;
+      const rawRes = await axios.get(GITHUB_RAW, { timeout: 15000 });
+      const apiBase = rawRes.data && rawRes.data.apiv1;
+      if (!apiBase) throw new Error("Image API base URL missing");
 
       const apiUrl = `${apiBase}/api/googleimage?query=${encodeURIComponent(query)}`;
-      const res = await axios.get(apiUrl);
-      const data = res.data?.images || [];
+      const res = await axios.get(apiUrl, { timeout: 20000 });
+      const data = Array.isArray(res.data && res.data.images) ? res.data.images : [];
 
       if (data.length === 0)
         return api.sendMessage(
@@ -50,20 +64,19 @@ module.exports = {
           event.messageID
         );
 
-      const cacheDir = path.join(__dirname, "cache");
-      await fs.ensureDir(cacheDir);
+      tempDir = makeTempDir();
 
       const validImages = [];
-      for (let url of data) {
+      for (const url of data) {
         if (validImages.length >= count) break;
 
         try {
-          const headRes = await axios.head(url);
-          const contentType = headRes.headers["content-type"];
+          const headRes = await axios.head(url, { timeout: 10000 });
+          const contentType = headRes.headers && headRes.headers["content-type"];
           if (!contentType || !contentType.startsWith("image")) continue;
 
-          const imgRes = await axios.get(url, { responseType: "arraybuffer" });
-          const imgPath = path.join(cacheDir, `${validImages.length + 1}.jpg`);
+          const imgRes = await axios.get(url, { responseType: "arraybuffer", timeout: 20000 });
+          const imgPath = path.join(tempDir, `${validImages.length + 1}.jpg`);
           await fs.writeFile(imgPath, imgRes.data);
           validImages.push(fs.createReadStream(imgPath));
         } catch (err) {
@@ -83,9 +96,6 @@ module.exports = {
         event.threadID,
         event.messageID
       );
-
-      if (fs.existsSync(cacheDir)) await fs.remove(cacheDir);
-
     } catch (error) {
       console.error("GoogleImg Error:", error.message);
       return api.sendMessage(
@@ -93,6 +103,11 @@ module.exports = {
         event.threadID,
         event.messageID
       );
+    } finally {
+      // Remove only this call's own folder, never the shared cache.
+      if (tempDir) {
+        try { await fs.remove(tempDir); } catch (_e) { /* ignore */ }
+      }
     }
   },
 };

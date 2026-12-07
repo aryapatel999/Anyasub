@@ -23,9 +23,55 @@ module.exports.config = {
     cooldowns: 0
 };
 
+// One shared download, written to a unique temp file and renamed atomically,
+// so two players starting casino at the same time can never read a half-written
+// image. The old code fired request().pipe() without awaiting it.
+let casinoImagePromise = null;
+const CASINO_IMAGE = require("path").join(__dirname, "cache", "casino.jpg");
+function ensureCasinoImage() {
+    const fse = require("fs-extra");
+    let cached = false;
+    try { cached = fse.existsSync(CASINO_IMAGE) && fse.statSync(CASINO_IMAGE).size > 1024; } catch (_e) { cached = false; }
+    if (cached) return Promise.resolve(CASINO_IMAGE);
+    if (casinoImagePromise) return casinoImagePromise;
+    casinoImagePromise = (async () => {
+        const request = require("request");
+        await fse.ensureDir(require("path").dirname(CASINO_IMAGE));
+        const tmp = `${CASINO_IMAGE}.${process.pid}.${Date.now()}.tmp`;
+        await new Promise(resolve => {
+            let settled = false;
+            const done = () => { if (!settled) { settled = true; resolve(); } };
+            try {
+                const writer = fse.createWriteStream(tmp);
+                const reader = request.get({ url: "https://i.imgur.com/1Y9eup1.jpg", timeout: 20000 });
+                reader.on("error", done);
+                writer.on("error", done).on("finish", done);
+                reader.pipe(writer);
+            } catch (e) {
+                done();
+            }
+        });
+        try {
+            const stat = await fse.stat(tmp);
+            if (!stat.size || stat.size < 1024) throw new Error("empty download");
+            await fse.rename(tmp, CASINO_IMAGE);
+            return CASINO_IMAGE;
+        } catch (e) {
+            await fse.remove(tmp).catch(() => { });
+            return null;
+        }
+    })().then(path => {
+        if (!path) casinoImagePromise = null; // allow a later retry
+        return path;
+    }, () => {
+        casinoImagePromise = null;
+        return null;
+    });
+    return casinoImagePromise;
+}
+
 module.exports.onStart = async function({ api, event, args, Currencies, Users }) {
-    const request = require('request');
-    const { createReadStream, createWriteStream, existsSync } = require('fs-extra');
+    const { createReadStream, existsSync } = require('fs-extra');
     const { threadID, messageID, senderID } = event;
     const dataMoney = await Currencies.getData(senderID);
     const moneyUser = dataMoney.money;
@@ -36,15 +82,18 @@ module.exports.onStart = async function({ api, event, args, Currencies, Users })
     const diffBet = parseBetValue(betAmount);
 
     if (!existsSync(__dirname + '/cache/casino.jpg')) {
-        request('https://i.imgur.com/1Y9eup1.jpg').pipe(createWriteStream(__dirname + '/cache/casino.jpg'));
+        await ensureCasinoImage();
     }
 
     if (!choose) {
         const msg = {
-            body: `🃏─── CASINO ───🃏\n\n❯ 1. Big/Small 🎲\n❯ 2. Even/Odd 🎴\n❯ 3. Lottery 💸\n❯ 4. Difference 🎫\n❯ 5. Slot 🎰\n❯ 6. Rock Paper Scissors ✌️\n\nReply with the number to see instructions for each game.\n\n🃏─── CASINO ───🃏`,
-            attachment: [createReadStream(__dirname + "/cache/casino.jpg")]
+            body: `🃏─── CASINO ───🃏\n\n❯ 1. Big/Small 🎲\n❯ 2. Even/Odd 🎴\n❯ 3. Lottery 💸\n❯ 4. Difference 🎫\n❯ 5. Slot 🎰\n❯ 6. Rock Paper Scissors ✌️\n\nReply with the number to see instructions for each game.\n\n🃏─── CASINO ───🃏`
         };
+        if (existsSync(__dirname + '/cache/casino.jpg')) {
+            msg.attachment = [createReadStream(__dirname + "/cache/casino.jpg")];
+        }
         return api.sendMessage(msg, threadID, (error, info) => {
+            if (error || !info) return;
             global.client.handleReply.push({
                 type: "choosee",
                 name: this.config.name,
@@ -102,17 +151,20 @@ module.exports.onStart = async function({ api, event, args, Currencies, Users })
 
     // Lottery game
     if (choose === 'lottery') {
-        if (!Number.isFinite(wager) || wager < 50) return api.sendMessage({ body: "Your bet amount is invalid or below $50!" }, threadID, messageID);
-        if (moneyUser < wager) return api.sendMessage({ body: `You don't have enough balance (${compact(wager)}$) to play` }, threadID, messageID);
+        const pick = Number(kqua);
+        // args = [lottery, number, amount]; the bet is args[2], not the number.
+        if (!Number.isInteger(pick) || pick < 0 || pick > 99) return api.sendMessage({ body: "Please choose a lottery number between 0 and 99." }, threadID, messageID);
+        if (!Number.isFinite(diffBet) || diffBet < 50) return api.sendMessage({ body: "Your bet amount is invalid or below $50!" }, threadID, messageID);
+        if (moneyUser < diffBet) return api.sendMessage({ body: `You don't have enough balance (${compact(diffBet)}$) to play` }, threadID, messageID);
         api.sendMessage({ body: `Please wait a few minutes for the lottery result...` }, threadID, async (err, info) => {
             await new Promise(resolve => setTimeout(resolve, 120 * 1000));
-            api.unsendMessage(info.messageID);
-            if (kqua == x) {
-                await Currencies.increaseMoney(senderID, Math.floor(wager * 2));
-                return api.sendMessage({ body: `You won! Your chosen number ${args[1]} matched. Lottery result is ${x}. You received ${compact(wager * 2)}` }, threadID, messageID);
+            if (info && info.messageID) Promise.resolve(api.unsendMessage(info.messageID)).catch(() => { });
+            if (pick == x) {
+                await Currencies.increaseMoney(senderID, Math.floor(diffBet * 2));
+                return api.sendMessage({ body: `You won! Your chosen number ${pick} matched. Lottery result is ${x}. You received ${compact(diffBet * 2)}` }, threadID, messageID);
             } else {
-                await Currencies.decreaseMoney(senderID, Math.floor(wager));
-                return api.sendMessage({ body: `You lost. Your chosen number ${args[1]} did not match. Lottery result is ${x}. You lost ${compact(wager)}` }, threadID, messageID);
+                await Currencies.decreaseMoney(senderID, Math.floor(diffBet));
+                return api.sendMessage({ body: `You lost. Your chosen number ${pick} did not match. Lottery result is ${x}. You lost ${compact(diffBet)}` }, threadID, messageID);
             }
         });
     }

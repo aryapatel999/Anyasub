@@ -1,116 +1,152 @@
+const path = require("path");
+const fs = require("fs-extra");
+const axios = require("axios");
 const { ownerID: getOwnerID } = require("../../func/bot-uids");
+
+// Owner details are kept in sync with scripts/cmds/owner.js.
+const OWNER = {
+    name: "0xMr_King x ┃ Tanin Islam",
+    role: "Admin / Owner",
+    bio: "Single ⚡",
+    messenger: "https://m.me/0xmrking",
+    mlbbIgn: "0xMr_King",
+    mlbbId: "2251640751 (19633)",
+    gc: "https://m.me/j/NmI8lyXRwjQpyHbg/?send_source=gc%3Acopy_invite_link_t",
+    // Birthday: 01-03-2003 (1 March). Month is 0-based in Date().
+    birthMonth: 2,
+    birthDay: 1,
+    birthYear: 2003
+};
 
 module.exports.config = {
     role: 0,
     countDown: 5,
     category: "bday",
-    shortDescription: "See admin",
-    longDescription: "See admin",
-    guide: "{pn} ",
+    shortDescription: "See owner's birthday countdown",
+    longDescription: "See owner's birthday countdown and details",
+    guide: "{pn}",
     author: "0xMr_King x ┃ Tanin Islam",
-  
- name: "bday",
- version: "1.0.0",
- hasPermssion: 0,
- credits: "0xMr_King x ┃ Tanin Islam",
- description: "See admin's birthday",
- usePrefix: false,
- commandCategory: "bday",
- cooldowns: 5
+    name: "bday",
+    aliases: ["birthday", "bd"],
+    version: "1.1.0",
+    hasPermssion: 0,
+    credits: "0xMr_King x ┃ Tanin Islam",
+    description: "See owner's birthday",
+    usePrefix: false,
+    commandCategory: "bday",
+    cooldowns: 5
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Dhaka is UTC+6 all year (no DST). Using a fixed offset keeps the countdown
+// correct even though Render servers run in UTC.
+const TZ_OFFSET_MS = 6 * 60 * 60 * 1000;
+
+function dhakaParts(ms) {
+    const d = new Date(ms + TZ_OFFSET_MS);
+    return {
+        year: d.getUTCFullYear(),
+        month: d.getUTCMonth(),
+        day: d.getUTCDate()
+    };
+}
+
+// UTC instant of Dhaka midnight on 1 March for the given year.
+function birthdayAtUtcMs(year) {
+    return Date.UTC(year, OWNER.birthMonth, OWNER.birthDay) - TZ_OFFSET_MS;
+}
+
+// Annual recurring birthday, so the command keeps working after 2003+.
+function getNextBirthday(nowMs) {
+    const { year, month, day } = dhakaParts(nowMs);
+    const startOfToday = Date.UTC(year, month, day) - TZ_OFFSET_MS;
+    let target = birthdayAtUtcMs(year);
+    if (startOfToday > target) target = birthdayAtUtcMs(year + 1);
+    return { target, startOfToday };
+}
+
+function ownerCard(extra) {
+    return `🎀 ••••••Owner Info•••••🐇
+
+🦢 𝖭𝖺𝗆𝖾 : ${OWNER.name}
+🐦‍🔥 𝖱𝗈𝗅𝖾 : ${OWNER.role}
+🐇 𝖡𝗂𝗈 : ${OWNER.bio}
+🎂 𝖡𝗂𝗋𝗍𝗁𝖽𝖺𝗒 : 01-03-2003
+🪐 𝖬𝖾𝗌𝗌𝖾𝗇𝗀𝖾𝗋 : ${OWNER.messenger}
+🎮 ━━ Mlbb Info ━━🎮
+
+🆔 𝖨𝖦𝖭 : ${OWNER.mlbbIgn}
+🔢 𝖨𝖽 : ${OWNER.mlbbId}
+🛡️ 𝖬𝖾𝗌𝗌𝖾𝗇𝗀𝖾𝗋 𝖦𝖢 : ${OWNER.gc}
+
+${extra}
+🪽••••••••••••••🪽`;
+}
+
 module.exports.onStart = async ({ api, event }) => {
- const axios = global.nodemodule["axios"];
- const fs = global.nodemodule["fs-extra"];
- const path = __dirname + "/cache/1.png";
+    const { threadID, messageID } = event;
+    const nowMs = Date.now();
+    const { target, startOfToday } = getNextBirthday(nowMs);
+    const daysLeft = Math.round((target - startOfToday) / DAY_MS);
 
- const ownerID = getOwnerID();
- const targetDate = new Date("December 16, 2025 00:00:00");
- const now = new Date();
+    if (daysLeft === 0) {
+        const msg = ownerCard(
+`🎉 𝐇𝐀𝐏𝐏𝐘 𝐁𝐈𝐑𝐓𝐇𝐃𝐀𝐘 🎉
+║ 🎂 আজ আমাদের Boss ${OWNER.name} এর জন্মদিন!
+║ 🥳 সবাই মন থেকে উইশ করো!
+║ ❤️ দোয়া রইলো, ভালো থাকো সবসময়।`
+        );
+        return api.sendMessage(msg, threadID, messageID).catch(() => {});
+    }
 
- const diffMs = targetDate - now;
- const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
- const diffHours = Math.floor((diffMs / (1000 * 60 * 60)) % 24);
- const diffMinutes = Math.floor((diffMs / (1000 * 60)) % 60);
- const diffSeconds = Math.floor((diffMs / 1000) % 60);
+    if (daysLeft === 1) {
+        const msg = ownerCard(
+`👉 Admin ${OWNER.name} এর জন্মদিন আগামীকাল!
+⏰ উইশ করতে ভুলবে না কিন্তু...🥰😘`
+        );
+        return api.sendMessage(msg, threadID, messageID).catch(() => {});
+    }
 
- if (diffDays === 1) {
- const tomorrowMessage =
-`👉Admin SHAHADAT SAHU এর জন্মদিন আগামীকাল!\n অবশেষে এডমিনের জন্মদিন ফাঁস হয়ে গেল!\n\n উইশ করতে ভুলবে না কিন্তু...🥰😘
-`;
- return api.sendMessage(tomorrowMessage, event.threadID, event.messageID);
- }
+    const remaining = target - nowMs;
+    const d = Math.floor(remaining / DAY_MS);
+    const h = Math.floor((remaining % DAY_MS) / (60 * 60 * 1000));
+    const m = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
+    const s = Math.floor((remaining % (60 * 1000)) / 1000);
 
- if (diffDays === 0) {
- const happyBirthdayMessage = 
-`╔═══ 🎉 𝐇𝐀𝐏𝐏𝐘 𝐁𝐈𝐑𝐓𝐇𝐃𝐀𝐘 🎉 ════╗
-║ 𝐎𝐔𝐑 𝐁𝐎𝐒𝐒 - 𝐒𝐇𝐀𝐇𝐀𝐃𝐀𝐓 𝐒𝐀𝐇𝐔 💖 
-╟─────────────────
-║ 🎂 Everyone Please Wish Him Today! 
-║ 🥳 আজ আমাদের Boss এর জন্মদিন! 
-║ ❤️ মন থেকে উইশ করো সবাই! 
-╟─────────────────
-║ 📩 Connect With Him: 
-║ ➤ 📘 Facebook : 
-║ www.facebook.com/${ownerID} 
-║ ➤ 💬 Messenger : 
-║ m.me/${ownerID} 
-║ ➤ 📱 WhatsApp : 
-║ https://wa.me/+8801882333052 
-╟─────────────────
-║ 🫶 উইশ করো, দোয়া করো?
-║ এবং ভালোবাসা জানাও প্রিয় বস সাহুকে! ❤️‍🩹 
-╚═════════════════════════╝`;
- return api.sendMessage(happyBirthdayMessage, event.threadID, event.messageID);
- }
+    const msg = ownerCard(
+`🎂 ${OWNER.name} এর জন্মদিন আসতে বাকি
+║ 📅 Days : ${d}
+║ ⏰ Hours : ${h}
+║ 🕰️ Minutes : ${m}
+║ ⏳ Seconds : ${s}`
+    );
 
- if (diffDays < 0) {
- const leakMessage =
-`╔═══════════════════╗
-║ 🎂 Admin SHAHADAT SAHU
-║ এর জন্মদিন ফাঁস হয়ে গেছে ❤️‍🩹🤌
-╚═══════════════════╝`;
- return api.sendMessage(leakMessage, event.threadID, event.messageID);
- }
+    // Send the owner avatar with the countdown. Any download problem must
+    // never stop the text from being delivered.
+    const ownerID = getOwnerID();
+    const cacheDir = path.join(__dirname, "cache");
+    const imgPath = path.join(cacheDir, `bday_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.png`);
 
- const countdownMessage = 
-`╔═══════════════════╗
-║ 🎂 Admin SHAHADAT SAHU
-║ এর জন্মদিন ফাঁস হয়ে গেছে ❤️‍🩹🤌
-║═══════════════════
-║ 📅 Days : ${diffDays}
-║ ⏰ Hours : ${diffHours}
-║ 🕰️ Minutes : ${diffMinutes}
-║ ⏳ Seconds : ${diffSeconds}
-╚════════════════════╝`;
+    try {
+        if (ownerID) {
+            await fs.ensureDir(cacheDir);
+            const res = await axios.get(
+                `https://graph.facebook.com/${ownerID}/picture?height=720&width=720`,
+                { responseType: "arraybuffer", timeout: 15000 }
+            );
+            await fs.writeFile(imgPath, Buffer.from(res.data));
+            await api.sendMessage(
+                { body: msg, attachment: fs.createReadStream(imgPath) },
+                threadID,
+                messageID
+            );
+            return;
+        }
+    } catch (_e) {
+        // fall through to the text-only message below
+    } finally {
+        try { if (fs.existsSync(imgPath)) fs.removeSync(imgPath); } catch (_e) { /* ignore */ }
+    }
 
- const url = `https://graph.facebook.com/${ownerID}/picture?height=720&width=720`;
-
- try {
- const response = await axios({
- url,
- method: "GET",
- responseType: "stream",
- });
-
- const writer = fs.createWriteStream(path);
- response.data.pipe(writer);
-
- writer.on("finish", () => {
- api.sendMessage(
- {
- body: countdownMessage,
- attachment: fs.createReadStream(path),
- },
- event.threadID,
- () => fs.unlinkSync(path)
- );
- });
-
- writer.on("error", () => {
- api.sendMessage({ body: "❌ Image download failed." }, event.threadID, event.messageID);
- });
- } catch {
- api.sendMessage({ body: "❌ Error occurred while getting image." }, event.threadID, event.messageID);
- }
+    return api.sendMessage(msg, threadID, messageID).catch(() => {});
 };

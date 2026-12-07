@@ -435,11 +435,50 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			}
 		}
 
+		// Old-style commands (casino, setexp, self, spamban, fixspam, ...) call
+		// the classic Currencies/Users helpers. GoatBot v2 never provided them,
+		// so every one of those commands threw "Cannot read properties of
+		// undefined". Map the classic calls onto the real usersData controller.
+		const Users = {
+			getData: async (id) => {
+				try { return (await usersData.get(String(id))) || {}; } catch (_e) { return {}; }
+			},
+			getNameUser: async (id) => {
+				try { return await usersData.getName(String(id)); } catch (_e) { return String(id); }
+			},
+			getName: async (id) => {
+				try { return await usersData.getName(String(id)); } catch (_e) { return String(id); }
+			},
+			setData: async (id, data) => {
+				if (!data || typeof data !== "object") return false;
+				for (const key of Object.keys(data)) {
+					try { await usersData.set(String(id), data[key], key); } catch (_e) { /* ignore one bad key */ }
+				}
+				return true;
+			}
+		};
+		const Currencies = {
+			getData: async (id) => {
+				try { return (await usersData.get(String(id))) || {}; } catch (_e) { return {}; }
+			},
+			setData: async (id, data) => Users.setData(id, data),
+			getMoney: async (id) => {
+				try { return await usersData.getMoney(String(id)); } catch (_e) { return 0; }
+			},
+			increaseMoney: async (id, amount) => {
+				try { return await usersData.addMoney(String(id), Number(amount) || 0); } catch (_e) { return null; }
+			},
+			decreaseMoney: async (id, amount) => {
+				try { return await usersData.subtractMoney(String(id), Number(amount) || 0); } catch (_e) { return null; }
+			}
+		};
+
 		const parameters = {
 			api, usersData, threadsData, message, event,
 			userModel, threadModel, prefix, dashBoardModel,
 			globalModel, dashBoardData, globalData, envCommands,
 			envEvents, envGlobal, role, senderName,
+			Users, Currencies,
 			removeCommandNameFromBody: function removeCommandNameFromBody(body_, prefix_, commandName_) {
 				if ([body_, prefix_, commandName_].every(x => nullAndUndefined.includes(x)))
 					throw new Error("Please provide parameters");
@@ -806,7 +845,26 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 		async function onReply() {
 			if (!event.messageReply) return;
 			const { onReply } = GoatBot;
-			const Reply = onReply.get(event.messageReply.messageID);
+			const repliedMessageID = event.messageReply.messageID;
+			let Reply = onReply.get(repliedMessageID);
+			let fromLegacyList = false;
+
+			// Bridge for old-style commands that registered in
+			// global.client.handleReply and export handleReply() instead of
+			// onReply(). This keeps menu/settings/config/theme/cricket working.
+			if (!Reply && global.client && Array.isArray(global.client.handleReply)) {
+				const list = global.client.handleReply;
+				const index = list.findIndex(item => item && String(item.messageID) === String(repliedMessageID));
+				if (index !== -1) {
+					// Do not consume the pending reply when someone else answers
+					// the bot message. Legacy handlers already check author, so
+					// splicing first would let a stranger burn the owner's reply.
+					const pending = list[index];
+					if (pending.author && String(pending.author) !== String(senderID)) return;
+					Reply = list.splice(index, 1)[0];
+					fromLegacyList = true;
+				}
+			}
 			if (!Reply) return;
 
 			// Admin replies "Unban" to the suspension notice to restore that user.
@@ -823,16 +881,26 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 			// Reply.delete must remove the entry keyed by the BOT message the
 			// user replied to. messageID is the user's new message, so the old
 			// code deleted nothing and one-shot replies stayed active forever.
-			Reply.delete = () => onReply.delete(event.messageReply.messageID);
-			const commandName = Reply.commandName;
+			if (!fromLegacyList) {
+				Reply.delete = () => onReply.delete(repliedMessageID);
+			}
+			else if (typeof Reply.delete !== "function") {
+				// Already removed from global.client.handleReply above.
+				Reply.delete = () => {};
+			}
+			const commandName = Reply.commandName || Reply.name;
 			if (!commandName) return;
 			const command = GoatBot.commands.get(commandName);
 			if (!command) return;
 
+			const replyHandler = typeof command.onReply === "function"
+				? command.onReply
+				: (typeof command.handleReply === "function" ? command.handleReply : null);
+			if (typeof replyHandler !== "function") return;
+
 			const roleConfig = getRoleConfig(utils, command, isGroup, threadData, commandName);
 			const needRole = roleConfig.onReply;
 			if (needRole > role) return;
-			if (typeof command.onReply !== "function") return;
 
 			const getText2 = createGetText2(langCode, `${process.cwd()}/languages/cmds/${langCode}.js`, prefix, command);
 			const time = getTime("DD/MM/YYYY HH:mm:ss");
@@ -841,9 +909,10 @@ module.exports = function (api, threadModel, userModel, dashBoardModel, globalMo
 				createMessageSyntaxError(commandName);
 				if (isBannedOrOnlyAdmin(userData, threadData, senderID, threadID, isGroup, commandName, message, langCode))
 					return;
-				await command.onReply({
+				await replyHandler({
 					...parameters,
 					Reply,
+					handleReply: Reply,
 					args,
 					commandName,
 					getLang: getText2

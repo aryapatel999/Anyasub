@@ -145,7 +145,9 @@ module.exports.handleReply = async function ({ event, Users, Threads, api, handl
       return api.sendMessage(
         frame("REBOOT", [`✅ ${bold("Restarted successfully")}`]),
         threadID,
-        () => process.exit(1)
+        // Code 2 = planned restart, so the supervisor restarts in 1s instead
+        // of treating this as a crash and applying crash back-off.
+        () => process.exit(2)
       );
     }
 
